@@ -215,8 +215,6 @@
   .when { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
   .when select { width: auto; flex: none; }
   .when input { flex: 1 1 auto; max-width: 220px; }
-  .when.mix label { font-size: .85rem; font-weight: 600; color: var(--muted); }
-  #fdtHint { margin-top: 4px; }
   details.more { margin-top: 10px; font-size: .82rem; color: var(--muted); }
   details.more > summary { cursor: pointer; font-weight: 600; }
   details.more p { margin: 6px 0 0; }
@@ -485,21 +483,12 @@
         <input id="timeAt" type="datetime-local" aria-label="Date and time (optional)">
         <button type="button" class="link-btn" id="btnNow" title="Start mixing now">Now</button>
       </div>
-      <div class="when mix">
-        <label for="mixMethod" title="Used only to suggest a water temperature; it doesn't change the yeast.">Mixing</label>
-        <select id="mixMethod">
-          <option value="hand">by hand</option>
-          <option value="mixer">stand mixer</option>
-        </select>
-      </div>
-      <p class="note" id="fdtHint" aria-live="polite"></p>
       <details class="more">
         <summary>How this works · cooling down &amp; warming up</summary>
         <p>Each stage uses up part of the fermentation. The calculator reads the chart row of the <b>warmest</b> step (the chart is most reliable at room temperature) and converts colder time into equivalent hours there, using the speed differences between the chart's own rows. If no published yeast % gives exactly 100%, it interpolates between the two neighbouring columns on a log scale. Nothing outside the chart is extrapolated.</p>
         <p>Temperatures are <b>ambient</b> (air), as in the chart. Below 40 °F = cold fermentation (CF), 40–54 °F = intermediate (INT), 55–80 °F = room temperature (RT).</p>
         <p><b>Cooling down &amp; warming up are built in.</b> Dough starts at the first step's air temperature. At each change it drifts toward the new air temperature gradually (time constant about 1¼ h: a ball reaches the fridge within ~2 °F after about 3½ h). So dough going into the fridge keeps fermenting faster for a while, and dough coming out stays sluggish until it warms. With short steps the two don't fully cancel, which is why step order now matters a little.</p>
         <p>Big bulk containers chill slower than single balls; if yours does, add a short in-between step at the temperature you actually measure.</p>
-        <p><b>Dough temp after mixing:</b> aim for 75–80 °F. This is guidance only and doesn't change the yeast. You hit it with the water temperature: water ≈ 3 × target − room − flour − mixing heat (about 7 °F by hand, 22 °F in a stand mixer). Room and flour are assumed to be at step 1's temperature when it is a room-temperature step, otherwise 70 °F. Check with a thermometer and adjust next time.</p>
       </details>
     </section>
 
@@ -1005,18 +994,6 @@ function adjustYeast(chartPct, adjPct) {
   return chartPct * (1 + adjPct / 100);
 }
 
-// Guidance only (not used for yeast): desired-dough-temperature rule, where mixed dough ends near
-// (room + flour + water) / 3 plus the heat mixing adds.
-const FDT_TARGET = [75, 80];
-const MIX_FRICTION = { hand: 7, mixer: 22 };
-const MIX_NAMES = { hand: 'by hand', mixer: 'stand mixer' };
-function waterText(stage1TempF, mixing) {
-  const room = Number.isFinite(stage1TempF) && tempClass(stage1TempF) === 'rt' ? stage1TempF : 70;
-  const m = MIX_FRICTION[mixing] ? mixing : 'hand';
-  const [lo, hi] = FDT_TARGET.map(t => Math.round(3 * t - 2 * room - MIX_FRICTION[m]));
-  return `Aim for ${FDT_TARGET[0]}–${FDT_TARGET[1]} °F dough after mixing: water at about ${lo}–${hi} °F (flour & room ${room} °F, ${MIX_NAMES[m]} adds ~${MIX_FRICTION[m]} °F).${hi > 105 ? ' Use the lower end so the water isn\'t too hot for the yeast.' : ''}`;
-}
-
 // Extras in % join the baker's-% total; extras in grams are taken off the dough weight first.
 function calculateDough(f, yeastPct) {
   const extras = f.extras || [];
@@ -1518,7 +1495,6 @@ function readRawInputs() {
     qtyMode: mode ? mode.value : 'ball', tf: $('tf').value, sizes: readSizes(), extras: readExtras(), flours: readFlours(),
     balls: $('balls').value, ballWeight: $('ballWeight').value, style: $('doughStyle').value,
     yeastType: checked ? checked.value : '', yeastAdj: $('yeastAdj').value, stages: readStages(),
-    mixing: $('mixMethod').value,
     hydration: $('hydration').value, salt: $('salt').value, oil: $('oil').value, sugar: $('sugar').value
   };
 }
@@ -1563,8 +1539,6 @@ function validateInputs(raw) {
   if (!Number.isFinite(v.yeastAdj) || v.yeastAdj < YEAST_ADJ_MIN || v.yeastAdj > YEAST_ADJ_MAX) {
     errors.push(`Yeast adjustment must be between ${YEAST_ADJ_MIN}% and +${YEAST_ADJ_MAX}%.`);
   }
-  v.mixing = raw.mixing === 'mixer' ? 'mixer' : 'hand';
-
   for (const [key, label] of [['hydration', 'Hydration'], ['salt', 'Salt'], ['oil', 'Olive oil'], ['sugar', 'Sugar']]) {
     if ((key === 'oil' || key === 'sugar') && !v.usesOilSugar) {
       v[key] = 0;
@@ -1945,7 +1919,6 @@ function recipeText({ v, lk, dough, yeastPct }) {
       line(kind === 'sub' ? `  ${name}` : name, `${grams.toFixed(dp)} g`, uniform ? `${(grams / v.balls).toFixed(dp)} g` : '', pctText(pct))),
     '',
     `Fermentation (${fmtNum(v.clockHours)} h):`,
-    `  Mix: ${waterText(lk.stages[0].tempF, v.mixing)}`,
     ...lk.parts.map((p, k) => `  ${k + 1}. ${stageName(p, k)}: ${fmtNum(p.hours)} h at ${p.tempF} °F (${CLASS_SHORT[tempClass(p.tempF)]})${plan ? ` – from ${plan.fmt(plan.starts[k])}` : ''}`),
     ...(plan ? [`  Bake: ${plan.fmt(plan.end)}`] : []),
     `TXCraig1: ${fmtYeast(lk.percentage)} ${lk.type} (${YEAST_NAMES[lk.type]}); ${chartBasisText(lk)}.`,
@@ -1981,7 +1954,6 @@ function onCalculate(e) {
   $('copyStatus').textContent = '';
   updateFormulaSummary();
   const raw = readRawInputs();
-  $('fdtHint').textContent = waterText(raw.stages[0] ? parseNum(raw.stages[0].tempF) : NaN, raw.mixing);
   const { values: v, errors } = validateInputs(raw);
   if (errors.length) {
     hideResults();
@@ -2164,7 +2136,6 @@ function applyValues(src) {
 function onReset() {
   $('timeMode').value = 'bake';
   $('timeAt').value = '';
-  $('mixMethod').value = 'hand';
   applyValues(DEFAULTS);
   setMessages([]);
   $('copyStatus').textContent = '';
