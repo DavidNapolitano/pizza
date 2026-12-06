@@ -784,8 +784,11 @@ const CLASS_LONG = {
   rt: 'Room temperature (55–80 °F)'
 };
 
-// Below this many chart hours a reference row is too coarse (whole-hour rounding > ~10%), so a colder row is used.
-const MIN_REF_HOURS = 5;
+// A reference row is trusted fully once the whole schedule is worth REF_FULL_H or more of its hours, and not at all
+// below REF_NONE_H (whole-hour rounding > ~10–25%). In between, its answer is blended (log scale) with the next-colder
+// row's, so the result moves smoothly instead of jumping when the reference changes.
+const REF_NONE_H = 4;
+const REF_FULL_H = 6;
 
 // Dough temperature lags the air: it moves toward the new ambient exponentially with this time constant (hours).
 // Pizzeria guidance is 1.5–3.5 h to chill dough balls; 1.25 h puts a ball within ~2 °F of a fridge in about 3.5 h.
@@ -904,7 +907,7 @@ function solveCandidates(type, candidates, where) {
 
 // Yeast activity is predicted most reliably at warm temperatures, so the warmest stage's row is the reference and
 // colder stages are converted to equivalent hours there. If that row is too coarse for this schedule (bracketing
-// cells under MIN_REF_HOURS), the next-warmest stage temperature is tried. Each stage contributes equivalent hours /
+// cells near REF_NONE_H–REF_FULL_H), it is blended with the next-warmest stage temperature's row. Each stage contributes equivalent hours /
 // chart hours, with the dough temperature lagging the air between stages. Nothing outside the chart is extrapolated.
 function lookupSchedule(type, stages) {
   if (chartErrors.length) {
@@ -922,24 +925,32 @@ function lookupSchedule(type, stages) {
     if (!(s.hours > 0)) return { ok: false, error: `Stage ${k + 1}: duration must be greater than zero.` };
   }
 
-  // Warmest first; the first row that brackets the result with cells of at least MIN_REF_HOURS wins.
+  // Warmest first, down to the first row the schedule fully trusts. The schedule's total in a row's hours
+  // (sum of equivalents) is continuous in the inputs, unlike the bracketing cells, so it drives the blend weight.
   const refs = [...new Set(stages.map(s => s.tempF))].sort((a, b) => b - a);
-  let chosen = null;
-  let firstOk = null;
+  const solved = [];
   let firstErr = null;
   for (const refT of refs) {
     const { candidates, ratios } = refCandidates(d, stages, refT);
     const r = solveCandidates(type, candidates, `${refT} °F`);
     if (!r.ok) { firstErr = firstErr || r; continue; }
-    Object.assign(r, { candidates, ratios, refTemp: refT });
-    r.fine = (r.exact ? r.lower.refHours : r.upper.refHours) >= MIN_REF_HOURS;
-    if (r.fine) { chosen = r; break; }
-    firstOk = firstOk || r;
+    const eqHours = ratios.reduce((a, x, k) => a + x * stages[k].hours, 0);
+    Object.assign(r, { candidates, ratios, refTemp: refT, eqHours, trust: Math.min(1, Math.max(0, (eqHours - REF_NONE_H) / (REF_FULL_H - REF_NONE_H))) });
+    solved.push(r);
+    if (r.trust >= 1) break;
   }
-  chosen = chosen || firstOk;
-  if (!chosen) return firstErr;
+  if (!solved.length) return firstErr;
+  // Effective weights: each row gets its trust times whatever the warmer rows left; the last row takes the rest.
+  let left = 1;
+  solved.forEach((r, j) => {
+    r.weight = j === solved.length - 1 ? left : left * r.trust;
+    left -= r.weight;
+  });
+  const used = solved.filter(r => r.weight > 1e-9);
+  const chosen = used.reduce((a, r) => (r.weight > a.weight ? r : a));
   const { exact, lower, upper, t, parts, candidates, ratios, refTemp } = chosen;
-  const percentage = chosen.percentage;
+  const percentage = Math.exp(used.reduce((a, r) => a + r.weight * Math.log(r.percentage), 0));
+  const blend = used.length > 1 ? used.map(r => ({ refTemp: r.refTemp, weight: r.weight, percentage: r.percentage })) : null;
 
   const warnings = [];
   if (stages.some(s => tempClass(s.tempF) === 'cf')) {
@@ -947,8 +958,8 @@ function lookupSchedule(type, stages) {
       ? 'Cold-fermentation stage (below 40 °F): Craig notes that predictions at low temperatures have much larger margins of error. Treat the yeast amount as a starting point and watch the dough.'
       : `Cold-fermentation stage (below 40 °F): the yeast % is based on the ${refTemp} °F row, which is more reliable, but the cold time still carries Craig's larger cold margins of error. Watch the dough.`);
   }
-  if (refs.length > 1 && !chosen.fine) {
-    warnings.push(`This schedule is short in chart terms: the nearest ${refTemp} °F chart cells are under ${MIN_REF_HOURS} h, so whole-hour rounding limits precision.`);
+  if (refs.length > 1 && solved[0].refTemp === refs[0] && solved[0].trust < 1) {
+    warnings.push(`This schedule is short in ${refs[0]} °F chart terms (about ${fmtNum(Math.round(solved[0].eqHours * 10) / 10)} h), where whole-hour rounding limits precision, so the ${blend ? 'result blends in' : 'result uses'} a colder chart row.`);
   }
   if (stages.some(s => tempClass(s.tempF) === 'mid')) {
     warnings.push('A stage is in the 40–54 °F intermediate range, which Craig notes is rarely used. Check the dough as it goes.');
@@ -966,6 +977,7 @@ function lookupSchedule(type, stages) {
     candidates,
     refTemp,
     ratios,
+    blend,
     warnings,
     percentage
   };
@@ -1829,7 +1841,8 @@ function renderFermentation(v, lk, yeastPct) {
   fillFacts($('lookupList'), [
     ['Yeast', `${fmtYeast(lk.percentage)} ${lk.type} (${YEAST_NAMES[lk.type]})`],
     ...(single ? [] : [
-      ['Based on', `${lk.refTemp} °F chart row${lk.refTemp === Math.max(...lk.stages.map(s => s.tempF)) ? ' (warmest step, most reliable)' : ' (warmer rows were too coarse for this schedule)'}; ${[...new Set(lk.parts.filter(p => p.tempF !== lk.refTemp).map(p => p.tempF))].map(tf => `1 h at ${tf} °F ≈ ${rateRel(tf, lk.refTemp).toFixed(3)} h at ${lk.refTemp} °F`).join(', ') || 'no conversion needed'}`],
+      ...(lk.blend ? [['Blend', `${lk.blend.map(b => `${Math.round(b.weight * 100)}% from the ${b.refTemp} °F row (${fmtYeast(b.percentage)})`).join(' + ')}; the details below show the ${lk.refTemp} °F row`]] : []),
+      ['Based on', `${lk.refTemp} °F chart row${lk.blend ? ' (larger share of the blend)' : lk.refTemp === Math.max(...lk.stages.map(s => s.tempF)) ? ' (warmest step, most reliable)' : ' (warmer rows were too coarse for this schedule)'}; ${[...new Set(lk.parts.filter(p => p.tempF !== lk.refTemp).map(p => p.tempF))].map(tf => `1 h at ${tf} °F ≈ ${rateRel(tf, lk.refTemp).toFixed(3)} h at ${lk.refTemp} °F`).join(', ') || 'no conversion needed'}`],
       ['Dough temperature', lk.parts.slice(1).map((p, k) => {
         const gap = Math.abs(p.doughStart - p.tempF);
         const settle = gap > 2 ? ` (within 2 °F after ≈ ${fmtNum(Math.round(DOUGH_TAU_H * Math.log(gap / 2) * 10) / 10)} h)` : '';
