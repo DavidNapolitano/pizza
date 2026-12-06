@@ -101,7 +101,7 @@
 
   /* Fields */
   .lbl { display: block; font-size: .75rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
-  input[type=number], input[type=text], input[type=date], select, textarea {
+  input[type=number], input[type=text], input[type=date], input[type=datetime-local], select, textarea {
     width: 100%;
     min-width: 0;
     height: 34px;
@@ -157,6 +157,12 @@
   .extras { display: grid; gap: 6px; margin-top: 8px; }
   .extras:empty { display: none; }
   .extra { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 64px 30px; gap: 6px; align-items: center; }
+  .flours { display: grid; gap: 6px; margin-top: 4px; }
+  .flour { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 30px; gap: 6px; align-items: center; }
+  .flours.single .flour { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .flours.single .f-share, .flours.single .del { display: none; }
+  .tweak .sub-lbl { margin-top: 10px; }
+  table.recipe tr.sub td:first-child { padding-left: 18px; color: var(--muted); }
   .ferm-presets { margin-bottom: 8px; }
 
   /* Segmented controls, chips, buttons */
@@ -203,6 +209,9 @@
   .badge.rt, .bar .rt { background: var(--rt-bg); color: var(--rt); }
   .badge.na { background: var(--err-bg); color: var(--err); }
   .stage-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: .8rem; color: var(--muted); }
+  .when { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .when select { width: auto; flex: none; }
+  .when input { flex: 1 1 auto; max-width: 220px; }
   details.more { margin-top: 10px; font-size: .82rem; color: var(--muted); }
   details.more > summary { cursor: pointer; font-weight: 600; }
   details.more p { margin: 6px 0 0; }
@@ -255,6 +264,9 @@
 
   /* Fermentation result */
   .ferm-summary { margin: 6px 0 0; font-size: .88rem; }
+  ol.timeline { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: .86rem; }
+  ol.timeline li { display: contents; }
+  ol.timeline b { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .bar-label { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin: 10px 0 3px; }
   .bar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; background: var(--soft); font-size: .7rem; font-weight: 700; }
   .bar span { display: flex; align-items: center; justify-content: center; min-width: 2px; overflow: hidden; white-space: nowrap; border-right: 2px solid var(--card); }
@@ -417,6 +429,13 @@
       <details class="tweak" id="formulaDetails">
         <summary>Ingredients <span id="formulaSummary"></span></summary>
         <p class="note">Baker's percentages: each ingredient as a % of the flour weight.</p>
+        <span class="lbl sub-lbl">Flour <span class="note" id="flourHint">optional: name, W strength and protein, for your records</span></span>
+        <div class="flours single" id="flours"></div>
+        <datalist id="flourList"></datalist>
+        <div class="stage-foot">
+          <button type="button" class="chip" id="btnAddFlour">+ Blend another flour</button>
+          <span id="flourInfo"></span>
+        </div>
         <div class="grid pcts">
           <div><label class="lbl" for="hydration">Water</label><div class="unit"><input id="hydration" type="number" min="0" step="any" inputmode="decimal"><span>%</span></div></div>
           <div><label class="lbl" for="salt">Salt</label><div class="unit"><input id="salt" type="number" min="0" step="any" inputmode="decimal"><span>%</span></div></div>
@@ -449,9 +468,17 @@
         <button type="button" class="chip" id="btnAddStage">+ Add a step</button>
         <span id="stageInfo"></span>
       </div>
+      <div class="when">
+        <select id="timeMode" aria-label="Plan the schedule from the bake time or the start time">
+          <option value="bake">Bake at</option>
+          <option value="start">Start at</option>
+        </select>
+        <input id="timeAt" type="datetime-local" aria-label="Date and time (optional)">
+        <button type="button" class="link-btn" id="btnNow" title="Start mixing now">Now</button>
+      </div>
       <details class="more">
         <summary>How this works · cooling down &amp; warming up</summary>
-        <p>Each stage uses up part of the fermentation: its hours ÷ the chart hours at that temperature for a given yeast column. Following Craig's multi-temperature method, every stage is converted to equivalent hours at the Stage 1 temperature and the published yeast % whose Stage 1 chart time is nearest is chosen (ties go to the lower %). A single stage is a plain chart lookup. Nothing is extrapolated.</p>
+        <p>Each stage uses up part of the fermentation: its hours ÷ the chart hours at that temperature for a given yeast column. Following Craig's multi-temperature method, the shares are added up (the order of the steps doesn't matter). If no published yeast % totals exactly 100%, the calculator finds the two neighbouring columns that land just under and just over 100% and interpolates between them on a log scale. A single stage works the same way. Nothing outside the chart is extrapolated.</p>
         <p>Temperatures are <b>ambient</b> (air), as in the chart. Below 40 °F = cold fermentation (CF), 40–54 °F = intermediate (INT), 55–80 °F = room temperature (RT).</p>
         <p><b>Cool-down (RT → CT):</b> dough takes a few hours to chill, so it ferments a little faster at first than the CT row assumes.</p>
         <p><b>Warm-up (CT → RT):</b> the reverse: cold dough ferments slower than the RT row assumes until it warms up. Enter the warm-up as its own stage at room temperature (the RT → CT → RT preset does this). That slightly overstates the warm-up's fermentation, so the calculator leans toward a little less yeast.</p>
@@ -537,6 +564,7 @@
     <section class="card" id="fermCard" aria-labelledby="h-fplan" hidden>
       <h2 class="label" id="h-fplan">Fermentation</h2>
       <p class="ferm-summary" id="fermSummary"></p>
+      <ol class="timeline" id="timeline" aria-label="Schedule" hidden></ol>
       <div id="fermBars">
         <div class="bar-label"><span>Clock time</span><span id="clockLabel"></span></div>
         <div class="bar" id="barClock"></div>
@@ -730,7 +758,7 @@ function validateChart(data) {
 const chartErrors = validateChart(TXCRAIG_DATA);
 
 /* ======================================================================
-   STAGE 1 - FERMENTATION MODEL: stage schedule -> yeast percentage (chart lookup only)
+   STAGE 1 - FERMENTATION MODEL: stage schedule -> yeast percentage (chart columns, interpolated between neighbours)
    ====================================================================== */
 
 const MAX_STAGES = 10;
@@ -750,9 +778,9 @@ const CLASS_LONG = {
   rt: 'Room temperature (55–80 °F)'
 };
 
-// Per column, each stage uses hours / chartHours(temp) of the fermentation. Converting all stages to
-// Stage-1-temperature hours (Craig's backward walk) and comparing with that column's Stage 1 chart time
-// picks the nearest published entry; with one stage this is exactly the plain nearest-time lookup.
+// Per column, each stage uses hours / chartHours(temp) of the fermentation; the sum ("reached") does not
+// depend on stage order. The yeast % where reached = 100% is interpolated on a log-log scale between the two
+// adjacent published columns that bracket it, so no stage is privileged as a reference.
 function lookupSchedule(type, stages) {
   if (chartErrors.length) {
     return { ok: false, error: 'The embedded TXCraig1 chart failed validation, so yeast cannot be calculated.' };
@@ -769,28 +797,16 @@ function lookupSchedule(type, stages) {
     if (!(s.hours > 0)) return { ok: false, error: `Stage ${k + 1}: duration must be greater than zero.` };
   }
 
-  const refRow = d.temperatures[stages[0].tempF];
   const candidates = [];
   for (let i = 0; i < CHART_COLUMNS; i++) {
     const cells = stages.map(s => d.temperatures[s.tempF][i]);
     if (cells.some(h => h === null)) continue;
-    const refHours = refRow[i];
-    const parts = stages.map((s, k) => ({
-      ...s,
-      chartHours: cells[k],
-      share: s.hours / cells[k],
-      refEquiv: s.hours * refHours / cells[k]
-    }));
-    const reached = parts.reduce((a, p) => a + p.share, 0);
-    const equivHours = parts.reduce((a, p) => a + p.refEquiv, 0);
+    const parts = stages.map((s, k) => ({ ...s, chartHours: cells[k], share: s.hours / cells[k] }));
     candidates.push({
       index: i,
       percentage: d.percentages[i],
       parts,
-      reached,
-      refHours,
-      equivHours,
-      diff: Math.abs(equivHours - refHours)
+      reached: parts.reduce((a, p) => a + p.share, 0)
     });
   }
 
@@ -813,10 +829,32 @@ function lookupSchedule(type, stages) {
     };
   }
 
-  // Candidates ascend in yeast %, so keeping the first of equal differences picks the lower %.
-  let best = null;
-  for (const c of candidates) if (best === null || c.diff < best.diff - EPS) best = c;
-  const ties = candidates.filter(c => Math.abs(c.diff - best.diff) <= EPS);
+  // Hours never rise with yeast % in a row, so "reached" never falls as the column index rises.
+  const exact = candidates.find(c => Math.abs(c.reached - 1) <= EPS);
+  let lower = null;
+  let upper = null;
+  let t = 0;
+  let percentage;
+  let parts;
+  if (exact) {
+    lower = exact;
+    percentage = exact.percentage;
+    parts = exact.parts.map(p => ({ ...p }));
+  } else {
+    lower = candidates.filter(c => c.reached < 1).pop();
+    upper = candidates.find(c => c.reached > 1);
+    t = Math.log(1 / lower.reached) / Math.log(upper.reached / lower.reached);
+    percentage = Math.exp(Math.log(lower.percentage) + t * Math.log(upper.percentage / lower.percentage));
+    // Per-stage shares blended on the same log scale, then normalised so they total exactly 100%.
+    const mixed = lower.parts.map((p, k) => Math.exp((1 - t) * Math.log(p.share) + t * Math.log(upper.parts[k].share)));
+    const sum = mixed.reduce((a, x) => a + x, 0);
+    parts = lower.parts.map((p, k) => ({
+      ...p,
+      chartHoursHi: upper.parts[k].chartHours,
+      share: mixed[k] / sum,
+      chartHours: p.hours * sum / mixed[k]
+    }));
+  }
 
   const warnings = [];
   if (stages.some(s => tempClass(s.tempF) === 'cf')) {
@@ -830,13 +868,14 @@ function lookupSchedule(type, stages) {
     ok: true,
     type,
     stages,
-    refTempF: stages[0].tempF,
-    best,
-    ties,
+    exact: Boolean(exact),
+    lower,
+    upper,
+    t,
+    parts,
     candidates,
     warnings,
-    percentage: best.percentage,
-    index: best.index
+    percentage
   };
 }
 
@@ -888,6 +927,22 @@ const STYLES = Object.freeze({
 const OZ_TO_G = 28.3495;
 const MAX_SIZES = 6;
 const MAX_EXTRAS = 8;
+const MAX_FLOURS = 6;
+// Italian W values are the mills' published specs (midpoint of the range).
+// US mills publish protein only, so their W is a rough estimate from protein and is flagged as such.
+const KNOWN_FLOURS = [
+  { name: 'Caputo Pizzeria', w: 270, protein: 12.5, note: '12.5% protein · W 260–280' },
+  { name: 'Caputo Saccorosso (Chef’s)', w: 310, protein: 13, note: '13% protein · W 300–320' },
+  { name: 'Grandi Molini Pizza Verace', w: 320, protein: 13, note: '13% protein · W 320' },
+  { name: 'King Arthur 00 Pizza', w: 250, protein: 11.5, est: true, note: '~11–11.5% protein · W ≈250 estimate' },
+  { name: 'King Arthur Bread', w: 300, protein: 12.7, est: true, note: '12.7% protein · W ≈300 estimate' },
+  { name: 'King Arthur All-Purpose (unbleached)', w: 260, protein: 11.7, est: true, note: '11.7% protein · W ≈260 estimate' }
+];
+const PROTEIN_MIN = 5;
+const PROTEIN_MAX = 20;
+const knownFlour = name => KNOWN_FLOURS.find(k => k.name.toLowerCase() === String(name).trim().toLowerCase());
+const W_MIN = 50;
+const W_MAX = 600;
 const tfMid = r => +((r[0] + r[1]) / 2).toFixed(4);
 
 function ballWeightFromSize(diameterIn, tf) {
@@ -907,7 +962,7 @@ const PRESETS = Object.freeze({
 
 const DEFAULTS = Object.freeze({
   qtyMode: 'ball', balls: '4', ballWeight: '250', tf: '0.075', sizes: [{ count: 4, diameter: 12 }],
-  style: 'neapolitan', yeastType: 'IDY', yeastAdj: '0', extras: [],
+  style: 'neapolitan', yeastType: 'IDY', yeastAdj: '0', extras: [], flours: [{ name: '', w: '', protein: '', share: '100' }],
   hydration: '62', salt: '2.8', oil: '0', sugar: '0', stages: PRESETS.rt
 });
 
@@ -994,7 +1049,46 @@ function refreshStages() {
     else clockValid = false;
   });
   $('btnAddStage').disabled = rows.length >= MAX_STAGES;
-  $('stageInfo').textContent = clockValid ? `${fmtNum(clock)} h total` : 'Enter the hours for each step';
+  let info = clockValid ? `${fmtNum(clock)} h total` : 'Enter the hours for each step';
+  const plan = clockValid ? planTimes(rows.map(row => parseNum(row.querySelector('.u-hours input').value))) : null;
+  if (plan) info += plan.mode === 'bake' ? ` · start ${plan.fmt(plan.starts[0])}` : ` · bake ${plan.fmt(plan.end)}`;
+  $('stageInfo').textContent = info;
+}
+
+const WHEN_SHORT = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const WHEN_LONG = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// Optional clock times: anchored at the bake time (counting back) or the start time (counting forward).
+function planTimes(hoursList) {
+  const at = new Date($('timeAt').value);
+  if (!$('timeAt').value || Number.isNaN(at.getTime())) return null;
+  if (!hoursList.length || hoursList.some(h => !(h > 0))) return null;
+  const mode = $('timeMode').value === 'start' ? 'start' : 'bake';
+  const total = hoursList.reduce((a, h) => a + h, 0);
+  const minute = 60000;
+  const toMs = h => Math.round(h * 60) * minute;
+  const startMs = mode === 'start' ? at.getTime() : at.getTime() - toMs(total);
+  const starts = [];
+  let elapsed = 0;
+  for (const h of hoursList) {
+    starts.push(new Date(startMs + toMs(elapsed)));
+    elapsed += h;
+  }
+  // Past ~6 days a weekday alone could repeat, so show the date too.
+  const f = total > 144 ? WHEN_LONG : WHEN_SHORT;
+  return { mode, starts, end: new Date(startMs + toMs(total)), fmt: d => f.format(d) };
+}
+
+function localDateTimeValue(d) {
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function onTimeNow() {
+  $('timeMode').value = 'start';
+  $('timeAt').value = localDateTimeValue(new Date());
+  refreshStages();
+  scheduleCalc();
 }
 
 function setStages(list) {
@@ -1135,11 +1229,166 @@ function readExtras() {
   }));
 }
 
+function flourRow(f) {
+  const row = el('div', undefined, 'flour');
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.className = 'f-name';
+  name.maxLength = 40;
+  name.placeholder = 'e.g. Caputo Pizzeria';
+  name.setAttribute('list', 'flourList');
+  name.autocomplete = 'off';
+  name.value = f.name || '';
+  const w = document.createElement('input');
+  w.type = 'number';
+  w.className = 'f-w';
+  w.min = String(W_MIN);
+  w.max = String(W_MAX);
+  w.step = 'any';
+  w.inputMode = 'numeric';
+  w.placeholder = 'W, e.g. 260';
+  w.title = 'W: flour strength from the Chopin alveograph, printed on many Italian flour bags. For your records; it does not change the yeast.';
+  w.value = f.w ?? '';
+  const del = el('button', '×', 'icon-btn del');
+  del.type = 'button';
+  const protein = unitInput('f-protein', f.protein ?? '', { min: PROTEIN_MIN, max: PROTEIN_MAX, step: 'any', inputmode: 'decimal', placeholder: 'Protein', title: 'Protein % from the bag. For your records; it does not change the yeast.' }, '%');
+  row.append(name, w, protein, unitInput('f-share', f.share, { min: 0, max: 100, step: 'any', inputmode: 'decimal' }, '%'), del);
+  return row;
+}
+
+const flourRows = () => [...$('flours').querySelectorAll('.flour')];
+
+// Picking a known flour fills its W, unless the user typed their own W.
+function onFlourInput(e) {
+  if (e.target.classList.contains('f-name')) {
+    const kf = knownFlour(e.target.value);
+    const row = e.target.closest('.flour');
+    const w = row.querySelector('.f-w');
+    const p = row.querySelector('.f-protein input');
+    const prevW = parseNum(w.value);
+    const prevP = parseNum(p.value);
+    if (kf && (!Number.isFinite(prevW) || KNOWN_FLOURS.some(k => k.w === prevW))) w.value = String(kf.w);
+    if (kf && (!Number.isFinite(prevP) || KNOWN_FLOURS.some(k => k.protein === prevP))) p.value = String(kf.protein);
+  }
+  refreshFlours();
+}
+
+function fillFlourList() {
+  $('flourList').replaceChildren(...KNOWN_FLOURS.map(k => {
+    const o = document.createElement('option');
+    o.value = k.name;
+    o.label = k.note;
+    return o;
+  }));
+}
+
+function readFlours() {
+  return flourRows().map(row => ({
+    name: row.querySelector('.f-name').value,
+    w: row.querySelector('.f-w').value,
+    protein: row.querySelector('.f-protein input').value,
+    share: row.querySelector('.f-share input').value
+  }));
+}
+
+// Blend W as the share-weighted average: a common rule of thumb, not an exact alveograph result.
+function blendW(flours) {
+  if (!flours.length || flours.some(f => f.w === null)) return null;
+  return flours.reduce((a, f) => a + f.w * f.share, 0) / 100;
+}
+
+// Blend protein as the share-weighted average (exact, since protein is a mass fraction).
+function blendProtein(flours) {
+  if (!flours.length || flours.some(f => f.protein === null)) return null;
+  return flours.reduce((a, f) => a + f.protein * f.share, 0) / 100;
+}
+
+function flourSpecs(w, protein, approx = '') {
+  return [protein !== null ? `${approx}${fmtNum(Math.round(protein * 10) / 10)}% protein` : '', w !== null ? `${approx}W${fmtNum(Math.round(w))}` : '']
+    .filter(Boolean).join(', ');
+}
+
+function flourLabel(f) {
+  const specs = flourSpecs(f.w, f.protein);
+  return f.name ? `${f.name}${specs ? ` (${specs})` : ''}` : specs ? `Flour (${specs})` : 'Flour';
+}
+
+function refreshFlours() {
+  const rows = flourRows();
+  const single = rows.length <= 1;
+  $('flours').classList.toggle('single', single);
+  rows.forEach((row, k) => {
+    const label = single ? 'Flour' : `Flour ${k + 1}`;
+    row.querySelector('.f-name').setAttribute('aria-label', `${label} name`);
+    row.querySelector('.f-w').setAttribute('aria-label', `${label} W strength`);
+    row.querySelector('.f-protein input').setAttribute('aria-label', `${label} protein (%)`);
+    row.querySelector('.f-share input').setAttribute('aria-label', `${label} share of the flour (%)`);
+    row.querySelector('.del').setAttribute('aria-label', `Remove ${label}`);
+  });
+  if (single && rows[0]) rows[0].querySelector('.f-share input').value = '100';
+  $('btnAddFlour').disabled = rows.length >= MAX_FLOURS;
+  $('flourHint').hidden = !single;
+
+  const raw = readFlours();
+  let info = '';
+  if (!single) {
+    const total = raw.reduce((a, f) => a + (parseNum(f.share) || 0), 0);
+    info = Math.abs(total - 100) > 0.01 ? `Shares total ${fmtNum(total)}%; make them 100%` : 'Shares total 100%';
+  }
+  const ws = raw.map(f => parseNum(f.w));
+  const ps = raw.map(f => parseNum(f.protein));
+  const shares = raw.map(f => (single ? 100 : parseNum(f.share)));
+  if (raw.length && ps.every(Number.isFinite) && shares.every(Number.isFinite)) {
+    const p = blendProtein(raw.map((f, k) => ({ protein: ps[k], share: shares[k] })));
+    info += `${info ? ' · ' : ''}${single ? '' : 'blend ≈ '}${fmtNum(Math.round(p * 10) / 10)}% protein`;
+  }
+  if (raw.length && ws.every(Number.isFinite) && shares.every(Number.isFinite)) {
+    const w = blendW(raw.map((f, k) => ({ w: ws[k], share: shares[k] })));
+    const est = raw.some((f, k) => { const kf = knownFlour(f.name); return kf && kf.est && ws[k] === kf.w; });
+    info += `${info ? ' · ' : ''}${single ? (est ? 'W ≈' : 'W') : 'blend ≈ W'}${Math.round(w)}${est ? ' (estimated; US mills don’t publish W)' : ''}`;
+  }
+  $('flourInfo').textContent = info;
+}
+
+function setFlours(list) {
+  const box = $('flours');
+  clear(box);
+  for (const f of list && list.length ? list : DEFAULTS.flours) box.appendChild(flourRow(f));
+  refreshFlours();
+}
+
+function onAddFlour() {
+  const rows = flourRows();
+  if (rows.length >= MAX_FLOURS) return;
+  // Give the new flour whatever is left of 100%, or half of the largest share if nothing is left.
+  const inputs = rows.map(r => r.querySelector('.f-share input'));
+  const vals = inputs.map(i => parseNum(i.value) || 0);
+  let share = 100 - vals.reduce((a, x) => a + x, 0);
+  if (!(share > 0.01)) {
+    const big = vals.indexOf(Math.max(...vals));
+    share = vals[big] / 2;
+    inputs[big].value = fmtNum(vals[big] - share);
+  }
+  const row = flourRow({ name: '', w: '', protein: '', share: fmtNum(share) });
+  $('flours').appendChild(row);
+  refreshFlours();
+  scheduleCalc();
+  row.querySelector('.f-name').focus();
+}
+
+function onFlourClick(e) {
+  const btn = e.target.closest('.del');
+  if (!btn) return;
+  btn.closest('.flour').remove();
+  refreshFlours();
+  scheduleCalc();
+}
+
 function readRawInputs() {
   const checked = document.querySelector('input[name="yeastType"]:checked');
   const mode = document.querySelector('input[name="qtyMode"]:checked');
   return {
-    qtyMode: mode ? mode.value : 'ball', tf: $('tf').value, sizes: readSizes(), extras: readExtras(),
+    qtyMode: mode ? mode.value : 'ball', tf: $('tf').value, sizes: readSizes(), extras: readExtras(), flours: readFlours(),
     balls: $('balls').value, ballWeight: $('ballWeight').value, style: $('doughStyle').value,
     yeastType: checked ? checked.value : '', yeastAdj: $('yeastAdj').value, stages: readStages(),
     hydration: $('hydration').value, salt: $('salt').value, oil: $('oil').value, sugar: $('sugar').value
@@ -1218,6 +1467,28 @@ function validateInputs(raw) {
   });
   const fixedGrams = v.extras.reduce((a, x) => a + (x.unit === 'g' && Number.isFinite(x.amount) ? x.amount : 0), 0);
   if (fixedGrams > 0 && !(fixedGrams < v.totalWeight)) errors.push('Extra ingredients in grams must weigh less than the total dough.');
+
+  const flours = Array.isArray(raw.flours) && raw.flours.length ? raw.flours.slice(0, MAX_FLOURS) : DEFAULTS.flours;
+  const blend = flours.length > 1;
+  v.flours = flours.map((f, k) => {
+    const name = String(f.name || '').trim().slice(0, 40);
+    const label = blend ? `Flour ${k + 1}${name ? ` (${name})` : ''}` : 'Flour';
+    const wRaw = String(f.w ?? '').trim();
+    const w = wRaw === '' ? null : parseNum(wRaw);
+    if (w !== null && !(Number.isFinite(w) && w >= W_MIN && w <= W_MAX)) errors.push(`${label}: W must be between ${W_MIN} and ${W_MAX}, or left blank.`);
+    const pRaw = String(f.protein ?? '').trim();
+    const protein = pRaw === '' ? null : parseNum(pRaw);
+    if (protein !== null && !(Number.isFinite(protein) && protein >= PROTEIN_MIN && protein <= PROTEIN_MAX)) errors.push(`${label}: protein must be between ${PROTEIN_MIN}% and ${PROTEIN_MAX}%, or left blank.`);
+    const share = blend ? parseNum(f.share) : 100;
+    if (!(Number.isFinite(share) && share > 0 && share <= 100)) errors.push(`${label}: share must be more than 0% and at most 100%.`);
+    return { name, w, protein, share };
+  });
+  v.blendProtein = blendProtein(v.flours);
+  if (blend) {
+    const total = v.flours.reduce((a, f) => a + (Number.isFinite(f.share) ? f.share : 0), 0);
+    if (Math.abs(total - 100) > 0.01) errors.push(`Flour shares must add up to 100% (now ${fmtNum(total)}%).`);
+  }
+  v.blendW = blendW(v.flours);
 
   v.clockHours = v.stages.reduce((a, s) => a + s.hours, 0);
   return { values: v, errors };
@@ -1301,7 +1572,7 @@ function buildChartTable(temps, activeType, hl) {
     th.scope = 'row';
     tr.appendChild(th);
     TXCRAIG_DATA[type].percentages.forEach((p, i) => {
-      const c = el('th', String(p), hl && i === hl.index ? 'hit' : '');
+      const c = el('th', String(p), hl && hl.indices.has(i) ? 'hit' : '');
       c.scope = 'col';
       tr.appendChild(c);
     });
@@ -1317,7 +1588,7 @@ function buildChartTable(temps, activeType, hl) {
     source[tf].forEach((h, i) => {
       const td = tr.insertCell();
       td.textContent = h === null ? '' : h;
-      if (on && i === hl.index) td.className = 'hit';
+      if (on && hl.indices.has(i)) td.className = 'hit';
     });
   }
   return table;
@@ -1352,8 +1623,11 @@ function fillBar(bar, items) {
 }
 
 function recipeRows(v, lk, dough, yeastPct) {
+  const blend = v.flours.length > 1;
+  const blendSpecs = flourSpecs(v.blendW, v.blendProtein, '≈ ');
   const rows = [
-    ['Flour', 100, dough.flour, 2],
+    [blend ? `Flour blend${blendSpecs ? ` (${blendSpecs})` : ''}` : flourLabel(v.flours[0]), 100, dough.flour, 2],
+    ...(blend ? v.flours.map((f, k) => [f.name || f.w !== null || f.protein !== null ? flourLabel(f) : `Flour ${k + 1}`, f.share, dough.flour * f.share / 100, 2, 'sub']) : []),
     ['Water', v.hydration, dough.water, 2],
     ['Salt', v.salt, dough.salt, 2]
   ];
@@ -1393,10 +1667,11 @@ function renderRecipe(v, lk, dough, yeastPct) {
 
   const body = $('recipeBody');
   clear(body);
-  rows.forEach(([name, pct, grams, dp], i) => {
+  rows.forEach(([name, pct, grams, dp, kind], i) => {
     const tr = body.insertRow();
     const isYeast = i === rows.length - 1;
     if (isYeast) tr.className = 'yeast';
+    else if (kind === 'sub') tr.className = 'sub';
     else if (pct === 0) tr.className = 'zero';
     const nameCell = el('td', name);
     if (isYeast) nameCell.title = YEAST_NAMES[lk.type];
@@ -1416,88 +1691,122 @@ function renderRecipe(v, lk, dough, yeastPct) {
   ady.textContent = lk.type === 'ADY' ? adyText(dough.yeast / div, 2) : '';
 }
 
-function renderFermentation(v, lk, yeastPct) {
-  const b = lk.best;
-  const T1 = lk.refTempF;
-  const single = lk.stages.length === 1;
+function chartBasisText(lk) {
+  return lk.exact
+    ? `${lk.lower.percentage}% ${lk.type}, a published chart column`
+    : `interpolated between published ${lk.lower.percentage}% and ${lk.upper.percentage}% ${lk.type}`;
+}
 
-  fillBar($('barClock'), b.parts.map((p, k) => ({
+function renderFermentation(v, lk, yeastPct) {
+  const single = lk.stages.length === 1;
+  const chartH = p => (lk.exact ? String(p.chartHours) : `≈ ${p.chartHours.toFixed(1)}`);
+
+  fillBar($('barClock'), lk.parts.map((p, k) => ({
     cls: tempClass(p.tempF),
     weight: p.hours,
     text: `${fmtNum(p.hours)} h`,
     title: `${stageName(p, k)}: ${fmtNum(p.hours)} h at ${p.tempF} °F`
   })));
-  fillBar($('barFerm'), b.parts.map((p, k) => ({
+  fillBar($('barFerm'), lk.parts.map((p, k) => ({
     cls: tempClass(p.tempF),
     weight: p.share,
     text: `${Math.round(p.share * 100)}%`,
-    title: `${stageName(p, k)}: ${fmtPct(p.share)} of the fermentation (${fmtNum(p.hours)} of ${p.chartHours} chart h at ${p.tempF} °F)`
+    title: `${stageName(p, k)}: ${fmtPct(p.share)} of the fermentation (${fmtNum(p.hours)} of ${chartH(p)} chart h at ${p.tempF} °F)`
   })));
   $('clockLabel').textContent = `${fmtNum(v.clockHours)} h`;
-  $('fermLabel').textContent = `${fmtPct(b.reached)} of chart time`;
+  $('fermLabel').textContent = '100% of chart time';
   $('fermBars').hidden = single;
   $('fermSummary').textContent = single
-    ? `Ready in about ${fmtNum(lk.stages[0].hours)} h at ${T1} °F.`
-    : `Ready after ${fmtNum(v.clockHours)} h: ${b.parts.map(p => `${fmtNum(p.hours)} h ${CLASS_FRIENDLY[tempClass(p.tempF)].toLowerCase()} (${p.tempF} °F)`).join(' → ')}.`;
+    ? `Ready in about ${fmtNum(lk.stages[0].hours)} h at ${lk.stages[0].tempF} °F.`
+    : `Ready after ${fmtNum(v.clockHours)} h: ${lk.parts.map(p => `${fmtNum(p.hours)} h ${CLASS_FRIENDLY[tempClass(p.tempF)].toLowerCase()} (${p.tempF} °F)`).join(' → ')}.`;
 
+  const tl = $('timeline');
+  clear(tl);
+  const plan = planTimes(lk.parts.map(p => p.hours));
+  tl.hidden = !plan;
+  if (plan) {
+    for (const [when, what] of timelineRows(lk, plan)) {
+      const li = el('li');
+      li.append(el('b', when), el('span', what));
+      tl.append(li);
+    }
+  }
+
+  const colText = c => `${c.percentage}% (column ${c.index + 1} of ${CHART_COLUMNS}): schedule reaches ${fmtPct(c.reached)}`;
   fillFacts($('lookupList'), [
-    ['Yeast', `${b.percentage}% ${lk.type} (${YEAST_NAMES[lk.type]})`],
-    ['Chart column', `${b.index + 1} of ${CHART_COLUMNS}`],
-    single
-      ? ['Requested', `${fmtNum(lk.stages[0].hours)} h at ${T1} °F`]
-      : ['Schedule ≈', `${b.equivHours.toFixed(2)} h at ${T1} °F (Stage 1 equivalent)`],
-    ['Matched chart time', `${b.refHours} h at ${T1} °F`],
-    ['Difference', `${b.diff.toFixed(2)} h`],
+    ['Yeast', `${fmtYeast(lk.percentage)} ${lk.type} (${YEAST_NAMES[lk.type]})`],
+    ...(lk.exact
+      ? [['Chart column', colText(lk.lower)]]
+      : [
+        ['Lower column', colText(lk.lower)],
+        ['Upper column', colText(lk.upper)],
+        ['Interpolation', `${(lk.t * 100).toFixed(1)}% of the way from ${lk.lower.percentage}% to ${lk.upper.percentage}% (log scale), where the schedule reaches 100%`]
+      ]),
     ...(v.yeastAdj ? [['Your adjustment', `${fmtAdj(v.yeastAdj)} → ${fmtYeast(yeastPct)} ${lk.type}`]] : [])
   ]);
 
   fillTable($('calcTable'),
-    ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${b.percentage}%)`, 'Share', `≈ h at ${T1} °F`],
-    b.parts.map((p, k) => ({
-      cells: [k + 1, stageName(p, k), p.tempF, CLASS_SHORT[tempClass(p.tempF)], fmtNum(p.hours), p.chartHours, fmtPct(p.share), p.refEquiv.toFixed(2)]
+    lk.exact
+      ? ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${lk.lower.percentage}%)`, 'Share']
+      : ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${lk.lower.percentage}%)`, `Chart h (${lk.upper.percentage}%)`, `≈ h (${fmtYeast(lk.percentage)})`, 'Share'],
+    lk.parts.map((p, k) => ({
+      cells: [k + 1, stageName(p, k), p.tempF, CLASS_SHORT[tempClass(p.tempF)], fmtNum(p.hours),
+        ...(lk.exact ? [p.chartHours] : [lk.lower.parts[k].chartHours, p.chartHoursHi, chartH(p)]),
+        fmtPct(p.share)]
     })),
-    ['', 'Total', '', '', fmtNum(v.clockHours), '', fmtPct(b.reached), b.equivHours.toFixed(2)],
+    ['', 'Total', '', '', fmtNum(v.clockHours), ...(lk.exact ? [''] : ['', '', '']), '100.0%'],
     [1]
   );
 
-  let note = `Share = hours ÷ chart hours for ${b.percentage}% ${lk.type} at that temperature; the dough is due when the shares reach 100%. Predictions are a starting point; watch the dough.`;
-  if (lk.ties.length > 1) {
-    const list = lk.ties.map(t => `${t.percentage}% (${t.refHours} h)`).join(', ');
-    note = `${lk.ties.length} chart entries are equally close (${list}); the lowest yeast % was used, matched at ${b.refHours} h. ` + note;
-  }
+  let note = lk.exact
+    ? `Share = hours ÷ chart hours for ${lk.lower.percentage}% ${lk.type} at that temperature; this schedule reaches exactly 100% in a published column.`
+    : `Share = hours ÷ chart hours at that temperature. The schedule reaches ${fmtPct(lk.lower.reached)} with ${lk.lower.percentage}% and ${fmtPct(lk.upper.reached)} with ${lk.upper.percentage}%; the yeast % that reaches 100% is interpolated between them on a log scale. The ≈ chart hours are derived, not published.`;
+  note += ' The total does not depend on step order. Predictions are a starting point; watch the dough.';
   if (v.yeastAdj) {
-    note += ` Your ${fmtAdj(v.yeastAdj)} adjustment is applied after the lookup; these times assume the chart's ${b.percentage}%, so expect the dough to move ${v.yeastAdj > 0 ? 'faster' : 'slower'}.`;
+    note += ` Your ${fmtAdj(v.yeastAdj)} adjustment is applied after the calculation; these times assume ${fmtYeast(lk.percentage)}, so expect the dough to move ${v.yeastAdj > 0 ? 'faster' : 'slower'}.`;
   }
   $('lookupNote').textContent = note;
 
+  const bracket = new Set([lk.lower.index, lk.upper && lk.upper.index]);
   fillTable($('candTable'),
-    [`${lk.type} %`, `Chart h at ${T1} °F`, 'Share reached', `≈ h at ${T1} °F`, 'Δ h'],
+    [`${lk.type} %`, 'Share reached', ''],
     lk.candidates.map(c => ({
-      cls: c.index === b.index ? 'hit' : '',
-      cells: [c.percentage, c.refHours, fmtPct(c.reached), c.equivHours.toFixed(2), c.diff.toFixed(2)]
+      cls: bracket.has(c.index) ? 'hit' : '',
+      cells: [c.percentage, fmtPct(c.reached), c === lk.lower ? (lk.exact ? 'match' : 'lower') : c === lk.upper ? 'upper' : '']
     }))
   );
 
-  renderFullChart(lk.type, { index: b.index, temps: new Set(lk.stages.map(s => s.tempF)) });
+  renderFullChart(lk.type, { indices: bracket, temps: new Set(lk.stages.map(s => s.tempF)) });
+}
+
+function timelineRows(lk, plan) {
+  return [
+    ...lk.parts.map((p, k) => [
+      plan.fmt(plan.starts[k]),
+      `${k === 0 ? 'Mix, then ' : ''}${stageName(p, k)} · ${p.tempF} °F (${CLASS_FRIENDLY[tempClass(p.tempF)].toLowerCase()})`
+    ]),
+    [plan.fmt(plan.end), 'Bake']
+  ];
 }
 
 function recipeText({ v, lk, dough, yeastPct }) {
-  const b = lk.best;
   const uniform = v.ballWeight !== null;
   const line = (a, c, d, e) => `${a.padEnd(18)}${c.padStart(11)}${uniform ? d.padStart(11) : ''}   ${e}`;
+  const plan = planTimes(lk.parts.map(p => p.hours));
   return [
     `Pizza dough (TXCraig1) – ${v.styleLabel}`,
     doughSummary(v),
     ...(v.qtyMode === 'size' ? [`Thickness factor ${v.tf} oz/in²`] : []),
     '',
     line('Ingredient', 'Total', 'Per pizza', '%'),
-    ...recipeRows(v, lk, dough, yeastPct).map(([name, pct, grams, dp]) =>
-      line(name, `${grams.toFixed(dp)} g`, uniform ? `${(grams / v.balls).toFixed(dp)} g` : '', pctText(pct))),
+    ...recipeRows(v, lk, dough, yeastPct).map(([name, pct, grams, dp, kind]) =>
+      line(kind === 'sub' ? `  ${name}` : name, `${grams.toFixed(dp)} g`, uniform ? `${(grams / v.balls).toFixed(dp)} g` : '', pctText(pct))),
     '',
     `Fermentation (${fmtNum(v.clockHours)} h):`,
-    ...b.parts.map((p, k) => `  ${k + 1}. ${stageName(p, k)}: ${fmtNum(p.hours)} h at ${p.tempF} °F (${CLASS_SHORT[tempClass(p.tempF)]})`),
-    `TXCraig1: ${b.percentage}% ${lk.type} (${YEAST_NAMES[lk.type]}); schedule ≈ ${b.equivHours.toFixed(2)} h at ${lk.refTempF} °F vs chart ${b.refHours} h.`,
-    ...(v.yeastAdj ? [`Yeast adjustment: ${fmtAdj(v.yeastAdj)} → ${fmtYeast(yeastPct)} ${lk.type} (chart timing assumes ${b.percentage}%).`] : []),
+    ...lk.parts.map((p, k) => `  ${k + 1}. ${stageName(p, k)}: ${fmtNum(p.hours)} h at ${p.tempF} °F (${CLASS_SHORT[tempClass(p.tempF)]})${plan ? ` – from ${plan.fmt(plan.starts[k])}` : ''}`),
+    ...(plan ? [`  Bake: ${plan.fmt(plan.end)}`] : []),
+    `TXCraig1: ${fmtYeast(lk.percentage)} ${lk.type} (${YEAST_NAMES[lk.type]}); ${chartBasisText(lk)}.`,
+    ...(v.yeastAdj ? [`Yeast adjustment: ${fmtAdj(v.yeastAdj)} → ${fmtYeast(yeastPct)} ${lk.type} (chart timing assumes ${fmtYeast(lk.percentage)}).`] : []),
     ...(lk.type === 'ADY' ? ['', adyText(dough.yeast)] : [])
   ].join('\n');
 }
@@ -1510,6 +1819,11 @@ function updateFormulaSummary() {
   const style = STYLES[$('doughStyle').value] || STYLES.custom;
   const val = id => ($(id).value.trim() || '–');
   const parts = [`water ${val('hydration')}%`, `salt ${val('salt')}%`];
+  const flours = readFlours();
+  if (flours.length > 1) parts.unshift(`${flours.length} flours`);
+  else if (flours[0] && (flours[0].name.trim() || flours[0].w.trim() || flours[0].protein.trim())) {
+    parts.unshift([flours[0].name.trim(), flours[0].protein.trim() ? `${flours[0].protein.trim()}%` : '', flours[0].w.trim() ? `W${flours[0].w.trim()}` : ''].filter(Boolean).join(' '));
+  }
   if (style.oilSugar) parts.push(`oil ${val('oil')}%`, `sugar ${val('sugar')}%`);
   const n = extraRows().length;
   if (n) parts.push(`+${n} extra`);
@@ -1527,7 +1841,7 @@ function onCalculate(e) {
   if (errors.length) {
     hideResults();
     setMessages([{ kind: 'error', title: 'Please fix the following:', items: errors }]);
-    if (errors.some(m => /Hydration|Salt|Olive oil|Sugar|Yeast adjustment|amount must|Extra/.test(m))) $('formulaDetails').open = true;
+    if (errors.some(m => /Hydration|Salt|Olive oil|Sugar|Yeast adjustment|amount must|Extra|Flour/.test(m))) $('formulaDetails').open = true;
     return;
   }
   const lk = lookupSchedule(v.yeastType, v.stages);
@@ -1688,6 +2002,7 @@ function applyValues(src) {
   $('tfStyle').value = matchTfStyle(parseNum(src.tf));
   refreshTfRange();
   setExtras(src.extras || []);
+  setFlours(src.flours);
   setSizes(src.sizes);
   $('doughStyle').value = src.style;
   $('hydration').value = src.hydration;
@@ -1702,6 +2017,8 @@ function applyValues(src) {
 }
 
 function onReset() {
+  $('timeMode').value = 'bake';
+  $('timeAt').value = '';
   applyValues(DEFAULTS);
   setMessages([]);
   $('copyStatus').textContent = '';
@@ -1804,7 +2121,10 @@ function sanitizeInputs(i) {
       : [],
     extras: Array.isArray(i.extras)
       ? i.extras.slice(0, MAX_EXTRAS).map(x => ({ name: str(x && x.name, 30), amount: str(x && x.amount, 12), unit: x && x.unit === 'g' ? 'g' : 'pct' }))
-      : []
+      : [],
+    flours: Array.isArray(i.flours) && i.flours.length
+      ? i.flours.slice(0, MAX_FLOURS).map(f => ({ name: str(f && f.name, 40), w: str(f && f.w, 12), protein: str(f && f.protein, 12), share: str(f && f.share, 12) }))
+      : DEFAULTS.flours.map(f => ({ ...f }))
   };
   if (!out.sizes.length) out.sizes = DEFAULTS.sizes.map(s => ({ count: String(s.count), diameter: String(s.diameter) }));
   return validateInputs(out).errors.length ? null : out;
@@ -1818,7 +2138,8 @@ function inputsKey(inputs) {
     v.qtyMode === 'size' ? v.tf : null,
     v.style, v.yeastType, v.yeastAdj, v.hydration, v.salt, v.oil, v.sugar,
     v.stages.map(s => [s.tempF, s.hours]),
-    v.extras.map(x => [x.name, x.amount, x.unit])
+    v.extras.map(x => [x.name, x.amount, x.unit]),
+    v.flours.map(f => [f.name, f.w, f.protein, f.share])
   ]);
 }
 
@@ -2105,6 +2426,9 @@ function init() {
   $('btnAddStage').addEventListener('click', onAddStage);
   $('stages').addEventListener('input', refreshStages);
   $('stages').addEventListener('click', onStageClick);
+  $('timeMode').addEventListener('change', refreshStages);
+  $('timeAt').addEventListener('input', refreshStages);
+  $('btnNow').addEventListener('click', onTimeNow);
   for (const r of document.querySelectorAll('input[name="qtyMode"]')) {
     r.addEventListener('change', () => setQtyMode(r.value));
   }
@@ -2116,6 +2440,10 @@ function init() {
   $('btnAddSize').addEventListener('click', onAddSize);
   $('btnAddExtra').addEventListener('click', onAddExtra);
   $('extras').addEventListener('click', onExtraClick);
+  $('btnAddFlour').addEventListener('click', onAddFlour);
+  $('flours').addEventListener('click', onFlourClick);
+  $('flours').addEventListener('input', onFlourInput);
+  fillFlourList();
   for (const b of document.querySelectorAll('[data-preset]')) {
     b.addEventListener('click', () => {
       setStages(PRESETS[b.dataset.preset]);
