@@ -187,6 +187,9 @@
   }
   .chip:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-dark); }
   .chip:disabled { opacity: .45; cursor: not-allowed; }
+  .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .stage-foot.typical { align-items: flex-start; }
+  .stage-foot.typical .note { margin: 0; }
   .btn { font: inherit; font-weight: 600; padding: 9px 16px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; }
   .btn:hover { filter: brightness(1.06); }
   .btn.ghost { background: transparent; border-color: var(--field); color: var(--ink); }
@@ -443,6 +446,10 @@
           <div class="opt-ing"><label class="lbl" for="sugar">Sugar</label><div class="unit"><input id="sugar" type="number" min="0" step="any" inputmode="decimal"><span>%</span></div></div>
           <div><label class="lbl" for="yeastAdj" title="More or less yeast than the chart: +10% turns 1 g into 1.1 g. Chart timings assume 0%.">Yeast +/−</label><div class="unit"><input id="yeastAdj" type="number" min="-90" max="200" step="any"><span>%</span></div></div>
         </div>
+        <div class="stage-foot typical">
+          <button type="button" class="chip" id="btnTypical" aria-pressed="false" title="Sets Yeast +/− to +50%. Click again to go back to the chart amount.">+50% · typical recipes</button>
+          <span class="note">Many bakers find Craig's chart amounts on the low side; published recipes land around 1.5× the chart. This is a convention, not a measurement.</span>
+        </div>
         <p class="note" id="styleNote" hidden></p>
         <div class="extras" id="extras"></div>
         <div class="stage-foot">
@@ -478,11 +485,10 @@
       </div>
       <details class="more">
         <summary>How this works · cooling down &amp; warming up</summary>
-        <p>Each stage uses up part of the fermentation: its hours ÷ the chart hours at that temperature for a given yeast column. Following Craig's multi-temperature method, the shares are added up (the order of the steps doesn't matter). If no published yeast % totals exactly 100%, the calculator finds the two neighbouring columns that land just under and just over 100% and interpolates between them on a log scale. A single stage works the same way. Nothing outside the chart is extrapolated.</p>
+        <p>Each stage uses up part of the fermentation. The calculator reads the chart row of the <b>warmest</b> step (the chart is most reliable at room temperature) and converts colder time into equivalent hours there, using the speed differences between the chart's own rows. If no published yeast % gives exactly 100%, it interpolates between the two neighbouring columns on a log scale. Nothing outside the chart is extrapolated.</p>
         <p>Temperatures are <b>ambient</b> (air), as in the chart. Below 40 °F = cold fermentation (CF), 40–54 °F = intermediate (INT), 55–80 °F = room temperature (RT).</p>
-        <p><b>Cool-down (RT → CT):</b> dough takes a few hours to chill, so it ferments a little faster at first than the CT row assumes.</p>
-        <p><b>Warm-up (CT → RT):</b> the reverse: cold dough ferments slower than the RT row assumes until it warms up. Enter the warm-up as its own stage at room temperature (the RT → CT → RT preset does this). That slightly overstates the warm-up's fermentation, so the calculator leans toward a little less yeast.</p>
-        <p>The two effects partly cancel and are small next to the chart's cold-fermentation error. For more precision, split a transition into a short in-between stage at the temperature you actually measure.</p>
+        <p><b>Cooling down &amp; warming up are built in.</b> Dough starts at the first step's air temperature. At each change it drifts toward the new air temperature gradually (time constant about 1¼ h: a ball reaches the fridge within ~2 °F after about 3½ h). So dough going into the fridge keeps fermenting faster for a while, and dough coming out stays sluggish until it warms. With short steps the two don't fully cancel, which is why step order now matters a little.</p>
+        <p>Big bulk containers chill slower than single balls; if yours does, add a short in-between step at the temperature you actually measure.</p>
       </details>
     </section>
 
@@ -778,9 +784,128 @@ const CLASS_LONG = {
   rt: 'Room temperature (55–80 °F)'
 };
 
-// Per column, each stage uses hours / chartHours(temp) of the fermentation; the sum ("reached") does not
-// depend on stage order. The yeast % where reached = 100% is interpolated on a log-log scale between the two
-// adjacent published columns that bracket it, so no stage is privileged as a reference.
+// Below this many chart hours a reference row is too coarse (whole-hour rounding > ~10%), so a colder row is used.
+const MIN_REF_HOURS = 5;
+
+// Dough temperature lags the air: it moves toward the new ambient exponentially with this time constant (hours).
+// Pizzeria guidance is 1.5–3.5 h to chill dough balls; 1.25 h puts a ball within ~2 °F of a fridge in about 3.5 h.
+const DOUGH_TAU_H = 1.25;
+
+// Log of chart speed (1 / hours) per °F, chained between adjacent rows: neighbours share many published columns, so
+// every pair of temperatures gets a ratio (even rows that share no column) and fractional dough temps interpolate.
+// Each step is weighted toward long cells, where whole-hour rounding matters least.
+const LOG_RATE = (() => {
+  const L = { [CHART_TEMPS[0]]: 0 };
+  for (let k = 1; k < CHART_TEMPS.length; k++) {
+    const a = TXCRAIG_HOURS[CHART_TEMPS[k - 1]];
+    const b = TXCRAIG_HOURS[CHART_TEMPS[k]];
+    let sw = 0;
+    let s = 0;
+    for (let i = 0; i < CHART_COLUMNS; i++) {
+      if (a[i] === null || b[i] === null) continue;
+      const w = 1 / (1 / (a[i] * a[i]) + 1 / (b[i] * b[i]));
+      sw += w;
+      s += w * Math.log(a[i] / b[i]);
+    }
+    L[CHART_TEMPS[k]] = L[CHART_TEMPS[k - 1]] + s / sw;
+  }
+  return L;
+})();
+
+function logRate(tf) {
+  const t = Math.min(T_MAX, Math.max(T_MIN, tf));
+  const lo = Math.floor(t);
+  return lo >= T_MAX ? LOG_RATE[T_MAX] : LOG_RATE[lo] + (t - lo) * (LOG_RATE[lo + 1] - LOG_RATE[lo]);
+}
+
+// How many hours at refT one hour at tf is worth.
+const rateRel = (tf, refT) => Math.exp(logRate(tf) - logRate(refT));
+
+// Dough starts at the first stage's air temperature; later stages start wherever the previous one left it.
+// Returns per stage the equivalent hours at refT (Simpson's rule over the lag, then constant).
+function stageEquivalents(stages, refT) {
+  let dough = stages[0].tempF;
+  return stages.map(s => {
+    const start = dough;
+    const amb = s.tempF;
+    const temp = t => amb + (start - amb) * Math.exp(-t / DOUGH_TAU_H);
+    const lagH = Math.abs(start - amb) < 1e-9 ? 0 : Math.min(s.hours, 10 * DOUGH_TAU_H);
+    let eq = 0;
+    if (lagH > 0) {
+      const n = Math.max(2, 2 * Math.ceil(lagH / 0.02));
+      const h = lagH / n;
+      for (let j = 0; j <= n; j++) eq += (j === 0 || j === n ? 1 : j % 2 ? 4 : 2) * rateRel(temp(j * h), refT);
+      eq *= h / 3;
+    }
+    eq += (s.hours - lagH) * rateRel(amb, refT);
+    dough = temp(s.hours);
+    return { eq, doughStart: start, doughEnd: dough };
+  });
+}
+
+// Candidate columns read from the reference row only; each stage's share = its equivalent ref hours / that cell.
+function refCandidates(d, stages, refT) {
+  const row = d.temperatures[refT];
+  const eqs = stageEquivalents(stages, refT);
+  const out = [];
+  for (let i = 0; i < CHART_COLUMNS; i++) {
+    const H = row[i];
+    if (H === null) continue;
+    const parts = stages.map((s, k) => {
+      const plain = s.tempF === refT && Math.abs(eqs[k].eq - s.hours) < 1e-9;
+      const chartHours = plain ? H : s.hours * H / eqs[k].eq;
+      return { ...s, chartHours, derived: !plain, doughStart: eqs[k].doughStart, doughEnd: eqs[k].doughEnd, share: s.hours / chartHours };
+    });
+    out.push({ index: i, percentage: d.percentages[i], refHours: H, parts, reached: parts.reduce((a, p) => a + p.share, 0) });
+  }
+  return { candidates: out, ratios: eqs.map((e, k) => e.eq / stages[k].hours) };
+}
+
+// The yeast % where reached = 100%, interpolated on a log-log scale between the two bracketing columns.
+function solveCandidates(type, candidates, where) {
+  if (!candidates.length) return { ok: false, error: `No published ${type} column has a value at ${where}.` };
+  const lo = candidates.reduce((a, c) => (c.reached < a.reached ? c : a));
+  const hi = candidates.reduce((a, c) => (c.reached > a.reached ? c : a));
+  if (lo.reached > 1 + EPS) {
+    return {
+      ok: false,
+      error: `Over-fermented even with the lowest published ${type} % at ${where} (${lo.percentage}%): this schedule uses ${fmtPct(lo.reached)} of that column's chart time. Shorten the warm stages or lower a temperature. The chart is not extrapolated.`
+    };
+  }
+  if (hi.reached < 1 - EPS) {
+    return {
+      ok: false,
+      error: `Under-fermented even with the highest published ${type} % (${hi.percentage}%): this schedule uses only ${fmtPct(hi.reached)} of that column's chart time. Lengthen a stage or raise a temperature. The chart is not extrapolated.`
+    };
+  }
+
+  // Hours never rise with yeast % in a row, so "reached" never falls as the column index rises.
+  // Several columns can hit 100% exactly where whole-hour rounding makes neighbouring cells equal; take the log midpoint.
+  const exacts = candidates.filter(c => Math.abs(c.reached - 1) <= EPS);
+  const exact = exacts.length === 1 ? exacts[0] : null;
+  if (exact) {
+    return { ok: true, exact: true, lower: exact, upper: null, t: 0, percentage: exact.percentage, parts: exact.parts.map(p => ({ ...p })) };
+  }
+  const lower = exacts.length ? exacts[0] : candidates.filter(c => c.reached < 1).pop();
+  const upper = exacts.length ? exacts[exacts.length - 1] : candidates.find(c => c.reached > 1);
+  const t = exacts.length ? 0.5 : Math.log(1 / lower.reached) / Math.log(upper.reached / lower.reached);
+  const percentage = Math.exp(Math.log(lower.percentage) + t * Math.log(upper.percentage / lower.percentage));
+  // Per-stage shares blended on the same log scale, then normalised so they total exactly 100%.
+  const mixed = lower.parts.map((p, k) => Math.exp((1 - t) * Math.log(p.share) + t * Math.log(upper.parts[k].share)));
+  const sum = mixed.reduce((a, x) => a + x, 0);
+  const parts = lower.parts.map((p, k) => ({
+    ...p,
+    chartHoursHi: upper.parts[k].chartHours,
+    share: mixed[k] / sum,
+    chartHours: p.hours * sum / mixed[k]
+  }));
+  return { ok: true, exact: false, lower, upper, t, percentage, parts };
+}
+
+// Yeast activity is predicted most reliably at warm temperatures, so the warmest stage's row is the reference and
+// colder stages are converted to equivalent hours there. If that row is too coarse for this schedule (bracketing
+// cells under MIN_REF_HOURS), the next-warmest stage temperature is tried. Each stage contributes equivalent hours /
+// chart hours, with the dough temperature lagging the air between stages. Nothing outside the chart is extrapolated.
 function lookupSchedule(type, stages) {
   if (chartErrors.length) {
     return { ok: false, error: 'The embedded TXCraig1 chart failed validation, so yeast cannot be calculated.' };
@@ -797,68 +922,33 @@ function lookupSchedule(type, stages) {
     if (!(s.hours > 0)) return { ok: false, error: `Stage ${k + 1}: duration must be greater than zero.` };
   }
 
-  const candidates = [];
-  for (let i = 0; i < CHART_COLUMNS; i++) {
-    const cells = stages.map(s => d.temperatures[s.tempF][i]);
-    if (cells.some(h => h === null)) continue;
-    const parts = stages.map((s, k) => ({ ...s, chartHours: cells[k], share: s.hours / cells[k] }));
-    candidates.push({
-      index: i,
-      percentage: d.percentages[i],
-      parts,
-      reached: parts.reduce((a, p) => a + p.share, 0)
-    });
+  // Warmest first; the first row that brackets the result with cells of at least MIN_REF_HOURS wins.
+  const refs = [...new Set(stages.map(s => s.tempF))].sort((a, b) => b - a);
+  let chosen = null;
+  let firstOk = null;
+  let firstErr = null;
+  for (const refT of refs) {
+    const { candidates, ratios } = refCandidates(d, stages, refT);
+    const r = solveCandidates(type, candidates, `${refT} °F`);
+    if (!r.ok) { firstErr = firstErr || r; continue; }
+    Object.assign(r, { candidates, ratios, refTemp: refT });
+    r.fine = (r.exact ? r.lower.refHours : r.upper.refHours) >= MIN_REF_HOURS;
+    if (r.fine) { chosen = r; break; }
+    firstOk = firstOk || r;
   }
-
-  const tempsText = [...new Set(stages.map(s => s.tempF))].sort((a, b) => a - b).map(t => `${t} °F`).join(', ');
-  if (!candidates.length) {
-    return { ok: false, error: `No published ${type} column has a value at every stage temperature (${tempsText}).` };
-  }
-  const lo = candidates.reduce((a, c) => (c.reached < a.reached ? c : a));
-  const hi = candidates.reduce((a, c) => (c.reached > a.reached ? c : a));
-  if (lo.reached > 1 + EPS) {
-    return {
-      ok: false,
-      error: `Over-fermented even with the lowest published ${type} % that has values at ${tempsText} (${lo.percentage}%): this schedule uses ${fmtPct(lo.reached)} of that column's chart time. Shorten the warm stages or lower a temperature. The chart is not extrapolated.`
-    };
-  }
-  if (hi.reached < 1 - EPS) {
-    return {
-      ok: false,
-      error: `Under-fermented even with the highest published ${type} % (${hi.percentage}%): this schedule uses only ${fmtPct(hi.reached)} of that column's chart time. Lengthen a stage or raise a temperature. The chart is not extrapolated.`
-    };
-  }
-
-  // Hours never rise with yeast % in a row, so "reached" never falls as the column index rises.
-  const exact = candidates.find(c => Math.abs(c.reached - 1) <= EPS);
-  let lower = null;
-  let upper = null;
-  let t = 0;
-  let percentage;
-  let parts;
-  if (exact) {
-    lower = exact;
-    percentage = exact.percentage;
-    parts = exact.parts.map(p => ({ ...p }));
-  } else {
-    lower = candidates.filter(c => c.reached < 1).pop();
-    upper = candidates.find(c => c.reached > 1);
-    t = Math.log(1 / lower.reached) / Math.log(upper.reached / lower.reached);
-    percentage = Math.exp(Math.log(lower.percentage) + t * Math.log(upper.percentage / lower.percentage));
-    // Per-stage shares blended on the same log scale, then normalised so they total exactly 100%.
-    const mixed = lower.parts.map((p, k) => Math.exp((1 - t) * Math.log(p.share) + t * Math.log(upper.parts[k].share)));
-    const sum = mixed.reduce((a, x) => a + x, 0);
-    parts = lower.parts.map((p, k) => ({
-      ...p,
-      chartHoursHi: upper.parts[k].chartHours,
-      share: mixed[k] / sum,
-      chartHours: p.hours * sum / mixed[k]
-    }));
-  }
+  chosen = chosen || firstOk;
+  if (!chosen) return firstErr;
+  const { exact, lower, upper, t, parts, candidates, ratios, refTemp } = chosen;
+  const percentage = chosen.percentage;
 
   const warnings = [];
   if (stages.some(s => tempClass(s.tempF) === 'cf')) {
-    warnings.push('Cold-fermentation stage (below 40 °F): Craig notes that predictions at low temperatures have much larger margins of error. Treat the yeast amount as a starting point and watch the dough.');
+    warnings.push(tempClass(refTemp) === 'cf'
+      ? 'Cold-fermentation stage (below 40 °F): Craig notes that predictions at low temperatures have much larger margins of error. Treat the yeast amount as a starting point and watch the dough.'
+      : `Cold-fermentation stage (below 40 °F): the yeast % is based on the ${refTemp} °F row, which is more reliable, but the cold time still carries Craig's larger cold margins of error. Watch the dough.`);
+  }
+  if (refs.length > 1 && !chosen.fine) {
+    warnings.push(`This schedule is short in chart terms: the nearest ${refTemp} °F chart cells are under ${MIN_REF_HOURS} h, so whole-hour rounding limits precision.`);
   }
   if (stages.some(s => tempClass(s.tempF) === 'mid')) {
     warnings.push('A stage is in the 40–54 °F intermediate range, which Craig notes is rarely used. Check the dough as it goes.');
@@ -874,6 +964,8 @@ function lookupSchedule(type, stages) {
     t,
     parts,
     candidates,
+    refTemp,
+    ratios,
     warnings,
     percentage
   };
@@ -1699,7 +1791,8 @@ function chartBasisText(lk) {
 
 function renderFermentation(v, lk, yeastPct) {
   const single = lk.stages.length === 1;
-  const chartH = p => (lk.exact ? String(p.chartHours) : `≈ ${p.chartHours.toFixed(1)}`);
+  const chartH = p => (lk.exact && !p.derived ? String(p.chartHours) : `≈ ${p.chartHours.toFixed(1)}`);
+  const cellH = (p, h) => (p.derived ? `≈ ${h.toFixed(1)}` : String(h));
 
   fillBar($('barClock'), lk.parts.map((p, k) => ({
     cls: tempClass(p.tempF),
@@ -1735,6 +1828,14 @@ function renderFermentation(v, lk, yeastPct) {
   const colText = c => `${c.percentage}% (column ${c.index + 1} of ${CHART_COLUMNS}): schedule reaches ${fmtPct(c.reached)}`;
   fillFacts($('lookupList'), [
     ['Yeast', `${fmtYeast(lk.percentage)} ${lk.type} (${YEAST_NAMES[lk.type]})`],
+    ...(single ? [] : [
+      ['Based on', `${lk.refTemp} °F chart row${lk.refTemp === Math.max(...lk.stages.map(s => s.tempF)) ? ' (warmest step, most reliable)' : ' (warmer rows were too coarse for this schedule)'}; ${[...new Set(lk.parts.filter(p => p.tempF !== lk.refTemp).map(p => p.tempF))].map(tf => `1 h at ${tf} °F ≈ ${rateRel(tf, lk.refTemp).toFixed(3)} h at ${lk.refTemp} °F`).join(', ') || 'no conversion needed'}`],
+      ['Dough temperature', lk.parts.slice(1).map((p, k) => {
+        const gap = Math.abs(p.doughStart - p.tempF);
+        const settle = gap > 2 ? ` (within 2 °F after ≈ ${fmtNum(Math.round(DOUGH_TAU_H * Math.log(gap / 2) * 10) / 10)} h)` : '';
+        return `${stageName(p, k + 1)}: ${fmtNum(Math.round(p.doughStart))} → ${fmtNum(Math.round(p.doughEnd))} °F${settle}`;
+      }).join('; ')]
+    ]),
     ...(lk.exact
       ? [['Chart column', colText(lk.lower)]]
       : [
@@ -1751,7 +1852,7 @@ function renderFermentation(v, lk, yeastPct) {
       : ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${lk.lower.percentage}%)`, `Chart h (${lk.upper.percentage}%)`, `≈ h (${fmtYeast(lk.percentage)})`, 'Share'],
     lk.parts.map((p, k) => ({
       cells: [k + 1, stageName(p, k), p.tempF, CLASS_SHORT[tempClass(p.tempF)], fmtNum(p.hours),
-        ...(lk.exact ? [p.chartHours] : [lk.lower.parts[k].chartHours, p.chartHoursHi, chartH(p)]),
+        ...(lk.exact ? [chartH(p)] : [cellH(p, lk.lower.parts[k].chartHours), cellH(p, p.chartHoursHi), chartH(p)]),
         fmtPct(p.share)]
     })),
     ['', 'Total', '', '', fmtNum(v.clockHours), ...(lk.exact ? [''] : ['', '', '']), '100.0%'],
@@ -1761,7 +1862,10 @@ function renderFermentation(v, lk, yeastPct) {
   let note = lk.exact
     ? `Share = hours ÷ chart hours for ${lk.lower.percentage}% ${lk.type} at that temperature; this schedule reaches exactly 100% in a published column.`
     : `Share = hours ÷ chart hours at that temperature. The schedule reaches ${fmtPct(lk.lower.reached)} with ${lk.lower.percentage}% and ${fmtPct(lk.upper.reached)} with ${lk.upper.percentage}%; the yeast % that reaches 100% is interpolated between them on a log scale. The ≈ chart hours are derived, not published.`;
-  note += ' The total does not depend on step order. Predictions are a starting point; watch the dough.';
+  note += lk.parts.some(p => p.derived)
+    ? ` Chart hours come from the ${lk.refTemp} °F row; the ≈ values convert each stage using the chart's own temperature speeds, following the dough temperature as it cools or warms (it lags the air by a time constant of ${fmtNum(DOUGH_TAU_H)} h).`
+    : '';
+  note += ' Predictions are a starting point; watch the dough.';
   if (v.yeastAdj) {
     note += ` Your ${fmtAdj(v.yeastAdj)} adjustment is applied after the calculation; these times assume ${fmtYeast(lk.percentage)}, so expect the dough to move ${v.yeastAdj > 0 ? 'faster' : 'slower'}.`;
   }
@@ -1829,6 +1933,7 @@ function updateFormulaSummary() {
   if (n) parts.push(`+${n} extra`);
   const adj = parseNum($('yeastAdj').value);
   if (adj) parts.push(`yeast ${fmtAdj(adj)}`);
+  $('btnTypical').setAttribute('aria-pressed', String(adj === 50));
   $('formulaSummary').textContent = parts.join(' · ');
 }
 
@@ -2213,6 +2318,16 @@ function makeText(m, short) {
   return parts.filter(Boolean).join(' · ');
 }
 
+function floursText(flours) {
+  const list = (flours || []).filter(f => f.name || f.w || f.protein);
+  if (!list.length) return '';
+  const one = f => {
+    const specs = [f.protein ? `${f.protein}% protein` : '', f.w ? `W${f.w}` : ''].filter(Boolean).join(', ');
+    return `${f.name || 'Flour'}${specs ? ` (${specs})` : ''}`;
+  };
+  return flours.length > 1 ? flours.map(f => `${f.share}% ${one(f)}`).join(' + ') : one(list[0]);
+}
+
 function renderHistory() {
   const list = $('historyList');
   clear(list);
@@ -2226,6 +2341,8 @@ function renderHistory() {
     const last = b.makes[b.makes.length - 1];
     const n = b.makes.length;
     info.append(el('b', b.name), el('span', [b.yeast, `${n} make${n === 1 ? '' : 's'}`, last ? `last: ${makeText(last, true)}` : ''].filter(Boolean).join(' · '), 'note'));
+    const flourLine = floursText(b.inputs.flours);
+    if (flourLine) info.append(el('span', `Flour: ${flourLine}`, 'note'));
     const actions = el('div', undefined, 'bake-actions');
     const load = el('button', 'Load', 'chip');
     load.type = 'button';
@@ -2441,6 +2558,10 @@ function init() {
   $('btnAddExtra').addEventListener('click', onAddExtra);
   $('extras').addEventListener('click', onExtraClick);
   $('btnAddFlour').addEventListener('click', onAddFlour);
+  $('btnTypical').addEventListener('click', () => {
+    $('yeastAdj').value = parseNum($('yeastAdj').value) === 50 ? '0' : '50';
+    $('yeastAdj').dispatchEvent(new Event('input', { bubbles: true }));
+  });
   $('flours').addEventListener('click', onFlourClick);
   $('flours').addEventListener('input', onFlourInput);
   fillFlourList();
