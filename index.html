@@ -2321,11 +2321,17 @@ function makeText(m, short) {
 function floursText(flours) {
   const list = (flours || []).filter(f => f.name || f.w || f.protein);
   if (!list.length) return '';
-  const one = f => {
+  const one = (f, fallback = 'Flour') => {
     const specs = [f.protein ? `${f.protein}% protein` : '', f.w ? `W${f.w}` : ''].filter(Boolean).join(', ');
-    return `${f.name || 'Flour'}${specs ? ` (${specs})` : ''}`;
+    return `${f.name || fallback}${specs ? ` (${specs})` : ''}`;
   };
-  return flours.length > 1 ? flours.map(f => `${f.share}% ${one(f)}`).join(' + ') : one(list[0]);
+  if (flours.length < 2) return one(list[0]);
+  // Unnamed blend rows still hold part of the flour, so keep them (as "Flour N") when they have a share.
+  return flours
+    .map((f, k) => ({ f, k }))
+    .filter(({ f }) => f.name || f.w || f.protein || String(f.share ?? '').trim())
+    .map(({ f, k }) => `${String(f.share ?? '').trim() || '?'}% ${one(f, `Flour ${k + 1}`)}`)
+    .join(' + ');
 }
 
 function renderHistory() {
