@@ -215,6 +215,11 @@
   .when { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
   .when select { width: auto; flex: none; }
   .when input { flex: 1 1 auto; max-width: 220px; }
+  .mix-temp { flex-wrap: wrap; }
+  .mix-temp label { font-size: .85rem; font-weight: 600; color: var(--muted); }
+  .mix-temp .unit { width: 100px; flex: none; }
+  .mix-temp .unit input { width: 100%; max-width: none; }
+  .mix-temp .note { flex-basis: 100%; margin-top: 0; }
   details.more { margin-top: 10px; font-size: .82rem; color: var(--muted); }
   details.more > summary { cursor: pointer; font-weight: 600; }
   details.more p { margin: 6px 0 0; }
@@ -264,6 +269,11 @@
   .make-body { display: grid; gap: 10px; margin-top: 10px; }
   .make-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; }
   .make-body .note { margin: 0; }
+  .make-entry { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .make-edit { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .make-edit-field { min-width: 0; }
+  .make-edit-field.wide { grid-column: 1 / -1; }
+  .make-edit-actions { display: flex; gap: 6px; align-items: center; grid-column: 1 / -1; }
 
   /* Fermentation result */
   .ferm-summary { margin: 6px 0 0; font-size: .88rem; }
@@ -342,6 +352,7 @@
     .style-yeast { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .style-yeast > :first-child { grid-column: 1 / -1; }
     .make-row { grid-template-columns: minmax(0, 1fr); }
+    .make-edit { grid-template-columns: minmax(0, 1fr); }
     .hero b { font-size: 1.35rem; }
     .stage-head { display: none; }
     .stage {
@@ -483,12 +494,16 @@
         <input id="timeAt" type="datetime-local" aria-label="Date and time (optional)">
         <button type="button" class="link-btn" id="btnNow" title="Start mixing now">Now</button>
       </div>
+      <div class="when mix-temp">
+        <label for="doughTemp" title="Use the dough temperature at the end of mixing to model cooling or warming during fermentation.">Dough temp after mixing</label>
+        <div class="unit"><input id="doughTemp" type="number" min="35" max="80" step="any" value="77.5" aria-describedby="doughTempHelp"><span>°F</span></div>
+        <span class="note" id="doughTempHelp" aria-live="polite">Target: 75–80 °F. Enter the actual or intended dough temperature at the end of mixing.</span>
+      </div>
       <details class="more">
         <summary>How this works · cooling down &amp; warming up</summary>
-        <p>Each stage uses up part of the fermentation. The calculator reads the chart row of the <b>warmest</b> step (the chart is most reliable at room temperature) and converts colder time into equivalent hours there, using the speed differences between the chart's own rows. If no published yeast % gives exactly 100%, it interpolates between the two neighbouring columns on a log scale. Nothing outside the chart is extrapolated.</p>
+        <p>Each stage contributes to the total fermentation. The calculator prefers the <b>warmest relevant chart row</b>, including the starting dough temperature, where predictions are generally more reliable. For a starting temperature between chart rows, it blends their results. If a warmer row is too coarse or cannot fit the schedule, it blends with or uses a cooler usable row. It estimates equivalent hours using the changing dough temperature and the relative speeds of the chart rows. If published yeast amounts bracket 100% of the schedule, it interpolates between them on a log scale; when rounded chart times are tied, it uses the midpoint of the tied yeast amounts. It does not extrapolate yeast amounts beyond the chart.</p>
         <p>Temperatures are <b>ambient</b> (air), as in the chart. Below 40 °F = cold fermentation (CF), 40–54 °F = intermediate (INT), 55–80 °F = room temperature (RT).</p>
-        <p><b>Cooling down &amp; warming up are built in.</b> Dough starts at the first step's air temperature. At each change it drifts toward the new air temperature gradually (time constant about 1¼ h: a ball reaches the fridge within ~2 °F after about 3½ h). So dough going into the fridge keeps fermenting faster for a while, and dough coming out stays sluggish until it warms. With short steps the two don't fully cancel, which is why step order now matters a little.</p>
-        <p>Big bulk containers chill slower than single balls; if yours does, add a short in-between step at the temperature you actually measure.</p>
+        <p><b>Cooling down &amp; warming up are estimated.</b> The model starts from the dough temperature at the end of mixing (default 77.5 °F; target 75–80 °F, entered above). It then moves gradually toward each step's air temperature, with an estimated time constant of about 1¼ h. For example, dough starting at 70 °F takes about 3½ h to get within 2 °F of 38 °F air. This is a simplified estimate for dough balls; larger bulk dough may cool or warm more slowly. Stage order matters because cooling and warming take time, so equal durations at the same temperatures need not have equal effects in a different order. Enter ambient air temperatures for the steps, not dough temperatures.</p>
       </details>
     </section>
 
@@ -558,8 +573,12 @@
             </div>
           </div>
           <div>
-            <label class="lbl" for="makeNotes">Notes</label>
-            <textarea id="makeNotes" rows="3" maxlength="2000" placeholder="Actual room temp, flour, how it handled, bake result, what to change next time…"></textarea>
+            <label class="lbl" for="makeDoughNotes">Dough notes</label>
+            <textarea id="makeDoughNotes" rows="3" maxlength="2000" placeholder="How the dough handled and fermented…"></textarea>
+          </div>
+          <div>
+            <label class="lbl" for="makeBakedNotes">Baked pizza notes</label>
+            <textarea id="makeBakedNotes" rows="3" maxlength="2000" placeholder="Crust, flavor and bake result…"></textarea>
           </div>
           <div><button type="button" class="btn" id="btnSaveMake">Save to history</button></div>
           <p class="copy-status" id="makeStatus" role="status" aria-live="polite"></p>
@@ -595,12 +614,12 @@
   <div class="panel-head">
     <h2 class="label">History</h2>
     <div class="presets">
-      <button type="button" class="chip" id="btnExport">Export</button>
-      <button type="button" class="chip" id="btnImport">Import</button>
-      <input type="file" id="importFile" accept="application/json,.json" hidden>
+      <button type="button" class="chip" id="btnExport">Export .pza</button>
+      <button type="button" class="chip" id="btnImport">Import .pza</button>
+      <input type="file" id="importFile" accept=".pza" hidden>
     </div>
   </div>
-  <p class="note">Saved in this browser. Export to back up or move to another device; Import merges into what's here.</p>
+  <p class="note">Saved in this browser. Export a .pza file to back up or move to another device. Import adds new makes but does not overwrite existing feedback.</p>
   <p class="placeholder small" id="historyEmpty">No saved doughs yet. Make a recipe, then use “Made it? Log feedback”.</p>
   <ul class="history" id="historyList"></ul>
   <p class="note" id="historyStatus" role="status" aria-live="polite"></p>
@@ -824,10 +843,10 @@ function logRate(tf) {
 // How many hours at refT one hour at tf is worth.
 const rateRel = (tf, refT) => Math.exp(logRate(tf) - logRate(refT));
 
-// Dough starts at the first stage's air temperature; later stages start wherever the previous one left it.
+// The dough starts at the measured/target end-of-mixing temperature; later stages start wherever the previous one left it.
 // Returns per stage the equivalent hours at refT (Simpson's rule over the lag, then constant).
-function stageEquivalents(stages, refT) {
-  let dough = stages[0].tempF;
+function stageEquivalents(stages, refT, doughStartF = parseNum(DEFAULTS.doughTemp)) {
+  let dough = doughStartF;
   return stages.map(s => {
     const start = dough;
     const amb = s.tempF;
@@ -847,9 +866,9 @@ function stageEquivalents(stages, refT) {
 }
 
 // Candidate columns read from the reference row only; each stage's share = its equivalent ref hours / that cell.
-function refCandidates(d, stages, refT) {
+function refCandidates(d, stages, refT, doughStartF) {
   const row = d.temperatures[refT];
-  const eqs = stageEquivalents(stages, refT);
+  const eqs = stageEquivalents(stages, refT, doughStartF);
   const out = [];
   for (let i = 0; i < CHART_COLUMNS; i++) {
     const H = row[i];
@@ -882,16 +901,28 @@ function solveCandidates(type, candidates, where) {
     };
   }
 
-  // Hours never rise with yeast % in a row, so "reached" never falls as the column index rises.
-  // Several columns can hit 100% exactly where whole-hour rounding makes neighbouring cells equal; take the log midpoint.
-  const exacts = candidates.filter(c => Math.abs(c.reached - 1) <= EPS);
-  const exact = exacts.length === 1 ? exacts[0] : null;
-  if (exact) {
-    return { ok: true, exact: true, lower: exact, upper: null, t: 0, percentage: exact.percentage, parts: exact.parts.map(p => ({ ...p })) };
+  // Treat equal rounded chart times as one point at the log midpoint, including on either side of the tie.
+  const groups = [];
+  candidates.forEach(c => {
+    const last = groups[groups.length - 1];
+    if (last && last[0].refHours === c.refHours) last.push(c);
+    else groups.push([c]);
+  });
+  const points = groups.map(group => {
+    const first = group[0];
+    const last = group[group.length - 1];
+    return group.length === 1 ? first : {
+      ...first, percentage: Math.sqrt(first.percentage * last.percentage),
+      indexEnd: last.index, rangeStart: first.percentage, rangeEnd: last.percentage
+    };
+  });
+  const match = points.find(c => Math.abs(c.reached - 1) <= EPS);
+  if (match) {
+    return { ok: true, exact: true, lower: match, upper: null, t: 0, percentage: match.percentage, parts: match.parts.map(p => ({ ...p })) };
   }
-  const lower = exacts.length ? exacts[0] : candidates.filter(c => c.reached < 1).pop();
-  const upper = exacts.length ? exacts[exacts.length - 1] : candidates.find(c => c.reached > 1);
-  const t = exacts.length ? 0.5 : Math.log(1 / lower.reached) / Math.log(upper.reached / lower.reached);
+  const lower = points.filter(c => c.reached < 1).pop();
+  const upper = points.find(c => c.reached > 1);
+  const t = Math.log(1 / lower.reached) / Math.log(upper.reached / lower.reached);
   const percentage = Math.exp(Math.log(lower.percentage) + t * Math.log(upper.percentage / lower.percentage));
   // Per-stage shares blended on the same log scale, then normalised so they total exactly 100%.
   const mixed = lower.parts.map((p, k) => Math.exp((1 - t) * Math.log(p.share) + t * Math.log(upper.parts[k].share)));
@@ -905,11 +936,8 @@ function solveCandidates(type, candidates, where) {
   return { ok: true, exact: false, lower, upper, t, percentage, parts };
 }
 
-// Yeast activity is predicted most reliably at warm temperatures, so the warmest stage's row is the reference and
-// colder stages are converted to equivalent hours there. If that row is too coarse for this schedule (bracketing
-// cells near REF_NONE_H–REF_FULL_H), it is blended with the next-warmest stage temperature's row. Each stage contributes equivalent hours /
-// chart hours, with the dough temperature lagging the air between stages. Nothing outside the chart is extrapolated.
-function lookupSchedule(type, stages) {
+// Prefer warmer rows, blending neighboring starting-temperature rows to avoid jumps at half degrees.
+function lookupSchedule(type, stages, { doughStartF = parseNum(DEFAULTS.doughTemp) } = {}) {
   if (chartErrors.length) {
     return { ok: false, error: 'The embedded TXCraig1 chart failed validation, so yeast cannot be calculated.' };
   }
@@ -924,42 +952,70 @@ function lookupSchedule(type, stages) {
     }
     if (!(s.hours > 0)) return { ok: false, error: `Stage ${k + 1}: duration must be greater than zero.` };
   }
+  if (!Number.isFinite(doughStartF) || doughStartF < T_MIN || doughStartF > T_MAX) {
+    return { ok: false, error: `Dough temperature after mixing must be between ${T_MIN} and ${T_MAX} °F.` };
+  }
 
   // Warmest first, down to the first row the schedule fully trusts. The schedule's total in a row's hours
   // (sum of equivalents) is continuous in the inputs, unlike the bracketing cells, so it drives the blend weight.
-  const refs = [...new Set(stages.map(s => s.tempF))].sort((a, b) => b - a);
-  const solved = [];
+  const stageRefs = [...new Set(stages.map(s => s.tempF))];
+  const warmStart = doughStartF > Math.max(...stageRefs);
+  const lowerStart = Math.floor(doughStartF);
+  const fraction = doughStartF - lowerStart;
+  const startRows = warmStart
+    ? (fraction ? [{ temp: lowerStart, weight: 1 - fraction }, { temp: lowerStart + 1, weight: fraction }] : [{ temp: lowerStart, weight: 1 }])
+    : [{ temp: null, weight: 1 }];
   let firstErr = null;
-  for (const refT of refs) {
-    const { candidates, ratios } = refCandidates(d, stages, refT);
-    const r = solveCandidates(type, candidates, `${refT} °F`);
-    if (!r.ok) { firstErr = firstErr || r; continue; }
-    const eqHours = ratios.reduce((a, x, k) => a + x * stages[k].hours, 0);
-    Object.assign(r, { candidates, ratios, refTemp: refT, eqHours, trust: Math.min(1, Math.max(0, (eqHours - REF_NONE_H) / (REF_FULL_H - REF_NONE_H))) });
-    solved.push(r);
-    if (r.trust >= 1) break;
+  const combined = new Map();
+  const coarseRows = new Set();
+  const unavailableRows = new Set();
+  let usableWeight = 0;
+  for (const startRow of startRows) {
+    const refs = [...new Set(startRow.temp === null ? stageRefs : [...stageRefs, startRow.temp])].sort((a, b) => b - a);
+    const solved = [];
+    for (const refT of refs) {
+      const { candidates, ratios } = refCandidates(d, stages, refT, doughStartF);
+      const r = solveCandidates(type, candidates, `${refT} °F`);
+      if (!r.ok) { firstErr = firstErr || r; unavailableRows.add(refT); continue; }
+      const eqHours = ratios.reduce((a, x, k) => a + x * stages[k].hours, 0);
+      Object.assign(r, { candidates, ratios, refTemp: refT, eqHours, trust: Math.min(1, Math.max(0, (eqHours - REF_NONE_H) / (REF_FULL_H - REF_NONE_H))) });
+      solved.push(r);
+      if (r.trust >= 1) break;
+    }
+    if (!solved.length) continue;
+    usableWeight += startRow.weight;
+    if (solved.length > 1 && solved[0].refTemp === refs[0] && solved[0].trust < 1) coarseRows.add(refs[0]);
+    // Each row gets its trust times what the warmer rows left; the last takes the rest.
+    let left = 1;
+    solved.forEach((r, j) => {
+      const weight = j === solved.length - 1 ? left : left * r.trust;
+      left -= weight;
+      const existing = combined.get(r.refTemp);
+      if (existing) existing.weight += weight * startRow.weight;
+      else combined.set(r.refTemp, { ...r, weight: weight * startRow.weight });
+    });
   }
-  if (!solved.length) return firstErr;
-  // Effective weights: each row gets its trust times whatever the warmer rows left; the last row takes the rest.
-  let left = 1;
-  solved.forEach((r, j) => {
-    r.weight = j === solved.length - 1 ? left : left * r.trust;
-    left -= r.weight;
-  });
-  const used = solved.filter(r => r.weight > 1e-9);
+  if (!usableWeight) return firstErr;
+  if (usableWeight < 1) combined.forEach(r => { r.weight /= usableWeight; });
+  const used = [...combined.values()].filter(r => r.weight > 1e-9);
   const chosen = used.reduce((a, r) => (r.weight > a.weight ? r : a));
   const { exact, lower, upper, t, parts, candidates, ratios, refTemp } = chosen;
   const percentage = Math.exp(used.reduce((a, r) => a + r.weight * Math.log(r.percentage), 0));
   const blend = used.length > 1 ? used.map(r => ({ refTemp: r.refTemp, weight: r.weight, percentage: r.percentage })) : null;
 
   const warnings = [];
+  if (unavailableRows.size) {
+    warnings.push(`The ${[...unavailableRows].join(' and ')} °F chart row${unavailableRows.size > 1 ? 's' : ''} could not fit the schedule and ${unavailableRows.size > 1 ? 'were' : 'was'} not used.`);
+  }
   if (stages.some(s => tempClass(s.tempF) === 'cf')) {
-    warnings.push(tempClass(refTemp) === 'cf'
+    warnings.push(blend
+      ? 'Cold-fermentation stage (below 40 °F): the result combines chart rows, but cold time still has a much larger margin of error. Treat the yeast amount as a starting point and watch the dough.'
+      : tempClass(refTemp) === 'cf'
       ? 'Cold-fermentation stage (below 40 °F): Craig notes that predictions at low temperatures have much larger margins of error. Treat the yeast amount as a starting point and watch the dough.'
       : `Cold-fermentation stage (below 40 °F): the yeast % is based on the ${refTemp} °F row, which is more reliable, but the cold time still carries Craig's larger cold margins of error. Watch the dough.`);
   }
-  if (refs.length > 1 && solved[0].refTemp === refs[0] && solved[0].trust < 1) {
-    warnings.push(`This schedule is short in ${refs[0]} °F chart terms (about ${fmtNum(Math.round(solved[0].eqHours * 10) / 10)} h), where whole-hour rounding limits precision, so the ${blend ? 'result blends in' : 'result uses'} a colder chart row.`);
+  if (coarseRows.size) {
+    warnings.push(`This schedule is short in the ${[...coarseRows].join(' and ')} °F chart row${coarseRows.size > 1 ? 's' : ''}, where whole-hour rounding limits precision, so the ${blend ? 'result blends in' : 'result uses'} a colder chart row.`);
   }
   if (stages.some(s => tempClass(s.tempF) === 'mid')) {
     warnings.push('A stage is in the 40–54 °F intermediate range, which Craig notes is rarely used. Check the dough as it goes.');
@@ -969,6 +1025,7 @@ function lookupSchedule(type, stages) {
     ok: true,
     type,
     stages,
+    doughStartF,
     exact: Boolean(exact),
     lower,
     upper,
@@ -1067,7 +1124,7 @@ const PRESETS = Object.freeze({
 const DEFAULTS = Object.freeze({
   qtyMode: 'ball', balls: '4', ballWeight: '250', tf: '0.075', sizes: [{ count: 4, diameter: 12 }],
   style: 'neapolitan', yeastType: 'IDY', yeastAdj: '0', extras: [], flours: [{ name: '', w: '', protein: '', share: '100' }],
-  hydration: '62', salt: '2.8', oil: '0', sugar: '0', stages: PRESETS.rt
+  hydration: '62', salt: '2.8', oil: '0', sugar: '0', stages: PRESETS.rt, doughTemp: '77.5'
 });
 
 const $ = id => document.getElementById(id);
@@ -1495,6 +1552,7 @@ function readRawInputs() {
     qtyMode: mode ? mode.value : 'ball', tf: $('tf').value, sizes: readSizes(), extras: readExtras(), flours: readFlours(),
     balls: $('balls').value, ballWeight: $('ballWeight').value, style: $('doughStyle').value,
     yeastType: checked ? checked.value : '', yeastAdj: $('yeastAdj').value, stages: readStages(),
+    doughTemp: $('doughTemp').value,
     hydration: $('hydration').value, salt: $('salt').value, oil: $('oil').value, sugar: $('sugar').value
   };
 }
@@ -1538,6 +1596,10 @@ function validateInputs(raw) {
   v.yeastAdj = String(raw.yeastAdj ?? '').trim() === '' ? 0 : parseNum(raw.yeastAdj);
   if (!Number.isFinite(v.yeastAdj) || v.yeastAdj < YEAST_ADJ_MIN || v.yeastAdj > YEAST_ADJ_MAX) {
     errors.push(`Yeast adjustment must be between ${YEAST_ADJ_MIN}% and +${YEAST_ADJ_MAX}%.`);
+  }
+  v.doughTempF = parseNum(raw.doughTemp ?? DEFAULTS.doughTemp);
+  if (!Number.isFinite(v.doughTempF) || v.doughTempF < T_MIN || v.doughTempF > T_MAX) {
+    errors.push(`Dough temp after mixing must be between ${T_MIN} and ${T_MAX} °F.`);
   }
   for (const [key, label] of [['hydration', 'Hydration'], ['salt', 'Salt'], ['oil', 'Olive oil'], ['sugar', 'Sugar']]) {
     if ((key === 'oil' || key === 'sugar') && !v.usesOilSugar) {
@@ -1795,6 +1857,7 @@ function renderRecipe(v, lk, dough, yeastPct) {
 }
 
 function chartBasisText(lk) {
+  if (lk.blend) return `blend of ${lk.blend.map(b => `${Math.round(b.weight * 100)}% from the ${b.refTemp} °F row`).join(' and ')}`;
   return lk.exact
     ? `${lk.lower.percentage}% ${lk.type}, a published chart column`
     : `interpolated between published ${lk.lower.percentage}% and ${lk.upper.percentage}% ${lk.type}`;
@@ -1836,32 +1899,36 @@ function renderFermentation(v, lk, yeastPct) {
     }
   }
 
-  const colText = c => `${c.percentage}% (column ${c.index + 1} of ${CHART_COLUMNS}): schedule reaches ${fmtPct(c.reached)}`;
+  const pointText = c => c.indexEnd === undefined ? fmtYeast(c.percentage) : `${fmtYeast(c.percentage)} midpoint of ${c.rangeStart}–${c.rangeEnd}%`;
+  const colText = c => `${pointText(c)} (column${c.indexEnd === undefined ? ` ${c.index + 1}` : `s ${c.index + 1}–${c.indexEnd + 1}`} of ${CHART_COLUMNS}): schedule reaches ${fmtPct(c.reached)}`;
+  const doughTransitions = lk.parts.map((p, k) => {
+    if (k === 0 && Math.abs(p.doughStart - p.tempF) < 1e-9) return '';
+    const gap = Math.abs(p.doughStart - p.tempF);
+    const settle = gap > 2 ? ` (within 2 °F after ≈ ${fmtNum(Math.round(DOUGH_TAU_H * Math.log(gap / 2) * 10) / 10)} h)` : '';
+    return `${stageName(p, k)}: ${fmtNum(p.doughStart)} → ${fmtNum(p.doughEnd)} °F${settle}`;
+  }).filter(Boolean).join('; ');
   fillFacts($('lookupList'), [
     ['Yeast', `${fmtYeast(lk.percentage)} ${lk.type} (${YEAST_NAMES[lk.type]})`],
-    ...(single ? [] : [
-      ...(lk.blend ? [['Blend', `${lk.blend.map(b => `${Math.round(b.weight * 100)}% from the ${b.refTemp} °F row (${fmtYeast(b.percentage)})`).join(' + ')}; the details below show the ${lk.refTemp} °F row`]] : []),
-      ['Based on', `${lk.refTemp} °F chart row${lk.blend ? ' (larger share of the blend)' : lk.refTemp === Math.max(...lk.stages.map(s => s.tempF)) ? ' (warmest step, most reliable)' : ' (warmer rows were too coarse for this schedule)'}; ${[...new Set(lk.parts.filter(p => p.tempF !== lk.refTemp).map(p => p.tempF))].map(tf => `1 h at ${tf} °F ≈ ${rateRel(tf, lk.refTemp).toFixed(3)} h at ${lk.refTemp} °F`).join(', ') || 'no conversion needed'}`],
-      ['Dough temperature', lk.parts.slice(1).map((p, k) => {
-        const gap = Math.abs(p.doughStart - p.tempF);
-        const settle = gap > 2 ? ` (within 2 °F after ≈ ${fmtNum(Math.round(DOUGH_TAU_H * Math.log(gap / 2) * 10) / 10)} h)` : '';
-        return `${stageName(p, k + 1)}: ${fmtNum(Math.round(p.doughStart))} → ${fmtNum(Math.round(p.doughEnd))} °F${settle}`;
-      }).join('; ')]
-    ]),
+    ['Dough temp after mixing', `${fmtNum(lk.doughStartF)} °F`],
+    ...(doughTransitions ? [['Dough temperature', doughTransitions]] : []),
+    ...(lk.blend ? [['Blend', `${lk.blend.map(b => `${Math.round(b.weight * 100)}% from the ${b.refTemp} °F row (${fmtYeast(b.percentage)})`).join(' + ')}; the details below show the ${lk.refTemp} °F row`]] : []),
+    ...(!single || lk.parts.some(p => p.derived) ? [
+      ['Based on', `${lk.refTemp} °F chart row${lk.blend ? ' (largest share of the blend)' : ''}; ${[...new Set(lk.parts.filter(p => p.tempF !== lk.refTemp).map(p => p.tempF))].map(tf => `1 h at ${tf} °F ≈ ${rateRel(tf, lk.refTemp).toFixed(3)} h at ${lk.refTemp} °F`).join(', ') || 'dough temperature is modeled over time'}`]
+    ] : []),
     ...(lk.exact
-      ? [['Chart column', colText(lk.lower)]]
+      ? [['Chart point', colText(lk.lower)]]
       : [
-        ['Lower column', colText(lk.lower)],
-        ['Upper column', colText(lk.upper)],
-        ['Interpolation', `${(lk.t * 100).toFixed(1)}% of the way from ${lk.lower.percentage}% to ${lk.upper.percentage}% (log scale), where the schedule reaches 100%`]
+        ['Lower point', colText(lk.lower)],
+        ['Upper point', colText(lk.upper)],
+        ['Interpolation', `${(lk.t * 100).toFixed(1)}% of the way from ${pointText(lk.lower)} to ${pointText(lk.upper)} (log scale), where the schedule reaches 100%`]
       ]),
     ...(v.yeastAdj ? [['Your adjustment', `${fmtAdj(v.yeastAdj)} → ${fmtYeast(yeastPct)} ${lk.type}`]] : [])
   ]);
 
   fillTable($('calcTable'),
     lk.exact
-      ? ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${lk.lower.percentage}%)`, 'Share']
-      : ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${lk.lower.percentage}%)`, `Chart h (${lk.upper.percentage}%)`, `≈ h (${fmtYeast(lk.percentage)})`, 'Share'],
+      ? ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${pointText(lk.lower)})`, 'Share']
+      : ['#', 'Stage', '°F', 'Type', 'Hours', `Chart h (${pointText(lk.lower)})`, `Chart h (${pointText(lk.upper)})`, lk.blend ? '≈ h (shown row)' : `≈ h (${fmtYeast(lk.percentage)})`, 'Share'],
     lk.parts.map((p, k) => ({
       cells: [k + 1, stageName(p, k), p.tempF, CLASS_SHORT[tempClass(p.tempF)], fmtNum(p.hours),
         ...(lk.exact ? [chartH(p)] : [cellH(p, lk.lower.parts[k].chartHours), cellH(p, p.chartHoursHi), chartH(p)]),
@@ -1872,34 +1939,39 @@ function renderFermentation(v, lk, yeastPct) {
   );
 
   let note = lk.exact
-    ? `Share = hours ÷ chart hours for ${lk.lower.percentage}% ${lk.type} at that temperature; this schedule reaches exactly 100% in a published column.`
-    : `Share = hours ÷ chart hours at that temperature. The schedule reaches ${fmtPct(lk.lower.reached)} with ${lk.lower.percentage}% and ${fmtPct(lk.upper.reached)} with ${lk.upper.percentage}%; the yeast % that reaches 100% is interpolated between them on a log scale. The ≈ chart hours are derived, not published.`;
+    ? `Share = hours ÷ chart hours for ${pointText(lk.lower)} ${lk.type} at that temperature; this schedule reaches exactly 100% in a chart time${lk.blend ? ' for the shown row' : ''}.`
+    : `Share = hours ÷ chart hours at that temperature. The schedule reaches ${fmtPct(lk.lower.reached)} with ${pointText(lk.lower)} and ${fmtPct(lk.upper.reached)} with ${pointText(lk.upper)}; the yeast % that reaches 100% is interpolated between them on a log scale. The ≈ chart hours are derived, not published.`;
   note += lk.parts.some(p => p.derived)
-    ? ` Chart hours come from the ${lk.refTemp} °F row; the ≈ values convert each stage using the chart's own temperature speeds, following the dough temperature as it cools or warms (it lags the air by a time constant of ${fmtNum(DOUGH_TAU_H)} h).`
+    ? ` Chart hours come from the ${lk.refTemp} °F row; the ≈ values convert each stage using the chart's own temperature speeds, following dough from ${fmtNum(lk.doughStartF)} °F after mixing as it cools or warms (estimated time constant ${fmtNum(DOUGH_TAU_H)} h).`
     : '';
+  if (lk.lower.indexEnd !== undefined || (lk.upper && lk.upper.indexEnd !== undefined)) note += ' Tied rounded chart hours use the midpoint of their yeast percentages.';
+  if (lk.blend) note += ' The final yeast amount blends the row results shown above.';
   note += ' Predictions are a starting point; watch the dough.';
   if (v.yeastAdj) {
     note += ` Your ${fmtAdj(v.yeastAdj)} adjustment is applied after the calculation; these times assume ${fmtYeast(lk.percentage)}, so expect the dough to move ${v.yeastAdj > 0 ? 'faster' : 'slower'}.`;
   }
   $('lookupNote').textContent = note;
 
-  const bracket = new Set([lk.lower.index, lk.upper && lk.upper.index]);
+  const bracket = new Set();
+  for (const point of [lk.lower, lk.upper].filter(Boolean)) {
+    for (let i = point.index; i <= (point.indexEnd ?? point.index); i++) bracket.add(i);
+  }
   fillTable($('candTable'),
     [`${lk.type} %`, 'Share reached', ''],
     lk.candidates.map(c => ({
       cls: bracket.has(c.index) ? 'hit' : '',
-      cells: [c.percentage, fmtPct(c.reached), c === lk.lower ? (lk.exact ? 'match' : 'lower') : c === lk.upper ? 'upper' : '']
+      cells: [c.percentage, fmtPct(c.reached), bracket.has(c.index) ? (lk.exact ? 'match' : 'bracket') : '']
     }))
   );
 
-  renderFullChart(lk.type, { indices: bracket, temps: new Set(lk.stages.map(s => s.tempF)) });
+  renderFullChart(lk.type, { indices: bracket, temps: new Set([...lk.stages.map(s => s.tempF), lk.refTemp]) });
 }
 
 function timelineRows(lk, plan) {
   return [
     ...lk.parts.map((p, k) => [
       plan.fmt(plan.starts[k]),
-      `${k === 0 ? 'Mix, then ' : ''}${stageName(p, k)} · ${p.tempF} °F (${CLASS_FRIENDLY[tempClass(p.tempF)].toLowerCase()})`
+      `${k === 0 ? `Mix to ${fmtNum(lk.doughStartF)} °F, then ` : ''}${stageName(p, k)} · ${p.tempF} °F (${CLASS_FRIENDLY[tempClass(p.tempF)].toLowerCase()})`
     ]),
     [plan.fmt(plan.end), 'Bake']
   ];
@@ -1918,6 +1990,7 @@ function recipeText({ v, lk, dough, yeastPct }) {
     ...recipeRows(v, lk, dough, yeastPct).map(([name, pct, grams, dp, kind]) =>
       line(kind === 'sub' ? `  ${name}` : name, `${grams.toFixed(dp)} g`, uniform ? `${(grams / v.balls).toFixed(dp)} g` : '', pctText(pct))),
     '',
+    `Dough temp after mixing: ${fmtNum(lk.doughStartF)} °F (target 75–80 °F)`,
     `Fermentation (${fmtNum(v.clockHours)} h):`,
     ...lk.parts.map((p, k) => `  ${k + 1}. ${stageName(p, k)}: ${fmtNum(p.hours)} h at ${p.tempF} °F (${CLASS_SHORT[tempClass(p.tempF)]})${plan ? ` – from ${plan.fmt(plan.starts[k])}` : ''}`),
     ...(plan ? [`  Bake: ${plan.fmt(plan.end)}`] : []),
@@ -1954,6 +2027,10 @@ function onCalculate(e) {
   $('copyStatus').textContent = '';
   updateFormulaSummary();
   const raw = readRawInputs();
+  const doughTemp = parseNum(raw.doughTemp);
+  $('doughTempHelp').textContent = Number.isFinite(doughTemp) && (doughTemp < 75 || doughTemp > 80)
+    ? `Target is 75–80 °F; entered dough temperature is ${fmtNum(doughTemp)} °F.`
+    : 'Target: 75–80 °F. Enter the actual or intended dough temperature at the end of mixing.';
   const { values: v, errors } = validateInputs(raw);
   if (errors.length) {
     hideResults();
@@ -1961,7 +2038,7 @@ function onCalculate(e) {
     if (errors.some(m => /Hydration|Salt|Olive oil|Sugar|Yeast adjustment|amount must|Extra|Flour/.test(m))) $('formulaDetails').open = true;
     return;
   }
-  const lk = lookupSchedule(v.yeastType, v.stages);
+  const lk = lookupSchedule(v.yeastType, v.stages, { doughStartF: v.doughTempF });
   if (!lk.ok) {
     hideResults();
     setMessages([{ kind: 'warn', title: 'No TXCraig1 chart match. Nothing was calculated.', items: [lk.error] }]);
@@ -2127,6 +2204,7 @@ function applyValues(src) {
   $('oil').value = src.oil;
   $('sugar').value = src.sugar;
   $('yeastAdj').value = src.yeastAdj;
+  $('doughTemp').value = src.doughTemp ?? DEFAULTS.doughTemp;
   for (const r of document.querySelectorAll('input[name="yeastType"]')) r.checked = r.value === src.yeastType;
   refreshStyle();
   setStages(src.stages);
@@ -2191,7 +2269,7 @@ function updateTotalWeight() {
 }
 
 /* ======================================================================
-   HISTORY - makes and feedback, saved in this browser and exported/imported as JSON
+   HISTORY - makes and feedback, saved in this browser and exported/imported as .pza
    ====================================================================== */
 
 const HISTORY_KEY = 'pizzaDoughCalculator.history.v1';
@@ -2229,6 +2307,7 @@ function sanitizeInputs(i) {
     style: str(i.style, 20),
     yeastType: str(i.yeastType, 3),
     yeastAdj: str(i.yeastAdj, 12),
+    doughTemp: i.doughTemp == null ? null : str(i.doughTemp, 12),
     hydration: str(i.hydration, 12),
     salt: str(i.salt, 12),
     oil: str(i.oil, 12),
@@ -2253,7 +2332,7 @@ function inputsKey(inputs) {
     v.qtyMode,
     v.groups.map(g => [g.count, v.qtyMode === 'size' ? g.diameter : g.weight]),
     v.qtyMode === 'size' ? v.tf : null,
-    v.style, v.yeastType, v.yeastAdj, v.hydration, v.salt, v.oil, v.sugar,
+    v.style, v.yeastType, v.yeastAdj, inputs.doughTemp == null ? null : v.doughTempF, v.hydration, v.salt, v.oil, v.sugar,
     v.stages.map(s => [s.tempF, s.hours]),
     v.extras.map(x => [x.name, x.amount, x.unit]),
     v.flours.map(f => [f.name, f.w, f.protein, f.share])
@@ -2268,7 +2347,9 @@ function sanitizeMake(m) {
     date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
     proof: Object.prototype.hasOwnProperty.call(PROOF_LABELS, src.proof) ? src.proof : '',
     rating: Number.isInteger(src.rating) && src.rating >= 1 && src.rating <= 5 ? src.rating : null,
-    notes: str(src.notes, 2000)
+    notes: str(src.notes, 2000),
+    doughNotes: str(src.doughNotes, 2000),
+    bakedNotes: str(src.bakedNotes, 2000)
   };
 }
 
@@ -2326,8 +2407,67 @@ function makeText(m, short) {
     m.proof ? PROOF_LABELS[m.proof] : '',
     m.rating ? '★'.repeat(m.rating) + '☆'.repeat(5 - m.rating) : ''
   ];
-  if (!short && m.notes) parts.push(m.notes);
+  if (!short) {
+    if (m.doughNotes) parts.push(`Dough: ${m.doughNotes}`);
+    if (m.bakedNotes) parts.push(`Baked pizza: ${m.bakedNotes}`);
+    if (m.notes) parts.push(`General notes: ${m.notes}`);
+  }
   return parts.filter(Boolean).join(' · ');
+}
+
+function makeEditField(labelText, control, wide = false) {
+  const field = el('label', undefined, `make-edit-field${wide ? ' wide' : ''}`);
+  field.append(el('span', labelText, 'lbl'), control);
+  return field;
+}
+
+function makeEditForm(bake, make) {
+  const form = el('div', undefined, 'make-edit');
+  form.hidden = true;
+  const date = el('input');
+  date.type = 'date';
+  date.name = 'date';
+  date.value = make.date;
+  const proof = el('select');
+  proof.name = 'proof';
+  proof.append(new Option('–', ''));
+  for (const [value, label] of Object.entries(PROOF_LABELS)) proof.append(new Option(label, value));
+  proof.value = make.proof;
+  const rating = el('select');
+  rating.name = 'rating';
+  rating.append(new Option('–', ''));
+  for (let value = 5; value >= 1; value--) rating.append(new Option('★'.repeat(value) + '☆'.repeat(5 - value), String(value)));
+  rating.value = make.rating ? String(make.rating) : '';
+  const noteField = (name, value) => {
+    const textarea = el('textarea');
+    textarea.name = name;
+    textarea.rows = 3;
+    textarea.maxLength = 2000;
+    textarea.value = value;
+    return textarea;
+  };
+  const actions = el('div', undefined, 'make-edit-actions wide');
+  const save = el('button', 'Save feedback', 'chip');
+  save.type = 'button';
+  save.dataset.action = 'save-make';
+  save.dataset.id = bake.id;
+  save.dataset.makeId = make.id;
+  const cancel = el('button', 'Cancel', 'chip');
+  cancel.type = 'button';
+  cancel.dataset.action = 'cancel-make';
+  cancel.dataset.id = bake.id;
+  cancel.dataset.makeId = make.id;
+  actions.append(save, cancel);
+  form.append(
+    makeEditField('Made on', date),
+    makeEditField('Fermentation', proof),
+    makeEditField('Rating', rating),
+    makeEditField('Dough notes', noteField('doughNotes', make.doughNotes), true),
+    makeEditField('Baked pizza notes', noteField('bakedNotes', make.bakedNotes), true),
+    ...(make.notes ? [makeEditField('General notes', noteField('notes', make.notes), true)] : []),
+    actions
+  );
+  return form;
 }
 
 function floursText(flours) {
@@ -2358,9 +2498,18 @@ function renderHistory() {
     const info = el('div');
     const last = b.makes[b.makes.length - 1];
     const n = b.makes.length;
-    info.append(el('b', b.name), el('span', [b.yeast, `${n} make${n === 1 ? '' : 's'}`, last ? `last: ${makeText(last, true)}` : ''].filter(Boolean).join(' · '), 'note'));
+    info.append(el('b', b.name), el('span', [
+      `${fmtNum(parseNum(b.inputs.hydration))}% hydration`,
+      `${fmtNum(parseNum(b.inputs.salt))}% salt`,
+      `${fmtNum(b.inputs.stages.reduce((sum, stage) => sum + parseNum(stage.hours), 0))} h total`,
+      b.yeast,
+      `${n} make${n === 1 ? '' : 's'}`,
+      last ? `last: ${makeText(last, true)}` : ''
+    ].filter(Boolean).join(' · '), 'note'));
     const flourLine = floursText(b.inputs.flours);
     if (flourLine) info.append(el('span', `Flour: ${flourLine}`, 'note'));
+    if (b.inputs.doughTemp === null) info.append(el('span', `Dough temperature was not recorded; loading uses the ${DEFAULTS.doughTemp} °F default and may change the yeast calculation.`, 'note'));
+    else info.append(el('span', `Dough after mixing: ${b.inputs.doughTemp} °F`, 'note'));
     const actions = el('div', undefined, 'bake-actions');
     const load = el('button', 'Load', 'chip');
     load.type = 'button';
@@ -2379,7 +2528,20 @@ function renderHistory() {
       const det = el('details', undefined, 'more');
       det.append(el('summary', 'Makes & feedback'));
       const ul = el('ul', undefined, 'makes');
-      for (const m of [...b.makes].reverse()) ul.append(el('li', makeText(m)));
+      for (const m of [...b.makes].reverse()) {
+        const row = el('li');
+        const entry = el('div', undefined, 'make-entry');
+        entry.append(el('span', makeText(m)));
+        const edit = el('button', 'Edit', 'chip');
+        edit.type = 'button';
+        edit.dataset.action = 'edit-make';
+        edit.dataset.id = b.id;
+        edit.dataset.makeId = m.id;
+        edit.title = 'Edit this make’s date, fermentation feedback, rating and notes';
+        entry.append(edit);
+        row.append(entry);
+        ul.append(row);
+      }
       det.append(ul);
       li.append(det);
     }
@@ -2423,16 +2585,21 @@ function onSaveMake() {
     date: $('makeDate').value,
     proof: proof ? proof.value : '',
     rating: parseInt($('makeRating').value, 10),
-    notes: $('makeNotes').value
+    doughNotes: $('makeDoughNotes').value,
+    bakedNotes: $('makeBakedNotes').value
   }));
+  bake.makes.sort((a, b) => a.date.localeCompare(b.date));
   bakeLog = [bake, ...bakeLog.filter(b => b !== bake)];
   saveHistory();
   renderHistory();
-  $('makeNotes').value = '';
+  $('makeDoughNotes').value = '';
+  $('makeBakedNotes').value = '';
   $('makeRating').value = '';
   if (proof) proof.checked = false;
   prepareMakeCard(lastResult.v, lastResult.raw);
-  $('makeStatus').textContent = `Saved make #${bake.makes.length} of “${name}”.`;
+  $('makeStatus').textContent = storageOk
+    ? `Saved make #${bake.makes.length} of “${name}”.`
+    : 'This browser could not store the make. Use Export to keep it.';
 }
 
 function onHistoryClick(e) {
@@ -2440,7 +2607,45 @@ function onHistoryClick(e) {
   if (!btn) return;
   const bake = bakeLog.find(b => b.id === btn.dataset.id);
   if (!bake) return;
-  if (btn.dataset.action === 'load') {
+  if (btn.dataset.action === 'edit-make') {
+    const row = btn.closest('li');
+    const make = bake.makes.find(m => m.id === btn.dataset.makeId);
+    if (!row || !make) return;
+    let form = row.querySelector('.make-edit');
+    if (!form) {
+      form = makeEditForm(bake, make);
+      row.append(form);
+    }
+    form.hidden = false;
+    form.querySelector('[name="date"]').focus();
+  } else if (btn.dataset.action === 'cancel-make') {
+    const row = btn.closest('li');
+    const form = row && row.querySelector('.make-edit');
+    if (form) form.remove();
+  } else if (btn.dataset.action === 'save-make') {
+    const makeIndex = bake.makes.findIndex(m => m.id === btn.dataset.makeId);
+    const row = btn.closest('li');
+    const form = row && row.querySelector('.make-edit');
+    if (makeIndex < 0 || !form) return;
+    const make = bake.makes[makeIndex];
+    bake.makes[makeIndex] = sanitizeMake({
+      ...make,
+      date: form.querySelector('[name="date"]').value,
+      proof: form.querySelector('[name="proof"]').value,
+      rating: parseInt(form.querySelector('[name="rating"]').value, 10),
+      doughNotes: form.querySelector('[name="doughNotes"]').value,
+      bakedNotes: form.querySelector('[name="bakedNotes"]').value,
+      notes: form.querySelector('[name="notes"]')?.value ?? ''
+    });
+    bake.makes.sort((a, b) => a.date.localeCompare(b.date));
+    saveHistory();
+    renderHistory();
+    const edit = [...$('historyList').querySelectorAll('[data-action="edit-make"]')].find(el => el.dataset.id === bake.id && el.dataset.makeId === make.id);
+    if (edit) edit.closest('details').open = true;
+    $('historyStatus').textContent = storageOk
+      ? `Updated feedback for “${bake.name}”.`
+      : 'This browser could not store the updated feedback. Use Export to keep it.';
+  } else if (btn.dataset.action === 'load') {
     applyValues({ ...DEFAULTS, ...bake.inputs });
     showTab('calc');
     onCalculate();
@@ -2464,7 +2669,7 @@ function onExport() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   const a = el('a');
   a.href = url;
-  a.download = `pizza-dough-history-${todayStr()}.json`;
+  a.download = `pizza-dough-history-${todayStr()}.pza`;
   document.body.append(a);
   a.click();
   a.remove();
@@ -2474,6 +2679,7 @@ function onExport() {
 function mergeImported(incoming) {
   let added = 0;
   let updated = 0;
+  let existingMakes = 0;
   for (const b of incoming) {
     const existing = bakeLog.find(h => h.id === b.id || h.key === b.key);
     if (!existing) {
@@ -2482,14 +2688,18 @@ function mergeImported(incoming) {
       continue;
     }
     const ids = new Set(existing.makes.map(m => m.id));
-    const fresh = b.makes.filter(m => !ids.has(m.id));
+    const fresh = b.makes.filter(m => {
+      if (ids.has(m.id)) { existingMakes++; return false; }
+      ids.add(m.id);
+      return true;
+    });
     if (fresh.length) {
       existing.makes.push(...fresh);
       existing.makes.sort((x, y) => x.date.localeCompare(y.date));
       updated++;
     }
   }
-  return { added, updated };
+  return { added, updated, existingMakes };
 }
 
 function onImportFile(e) {
@@ -2497,6 +2707,10 @@ function onImportFile(e) {
   e.target.value = '';
   if (!file) return;
   const status = $('historyStatus');
+  if (!file.name.toLowerCase().endsWith('.pza')) {
+    status.textContent = 'Choose a .pza History backup.';
+    return;
+  }
   if (file.size > MAX_IMPORT_BYTES) {
     status.textContent = 'That file is too large to be a history export.';
     return;
@@ -2510,17 +2724,18 @@ function onImportFile(e) {
       status.textContent = 'That file is not valid JSON.';
       return;
     }
-    if (!Array.isArray(data) && (!data || data.app !== HISTORY_APP)) {
+    if (!data || Array.isArray(data) || data.app !== HISTORY_APP || !Array.isArray(data.bakes)) {
       status.textContent = 'That file is not a Pizza Dough Calculator history export.';
       return;
     }
-    const total = Array.isArray(data) ? data.length : Array.isArray(data.bakes) ? data.bakes.length : 0;
+    const total = data.bakes.length;
     const incoming = sanitizeHistory(data);
-    const { added, updated } = mergeImported(incoming);
+    const { added, updated, existingMakes } = mergeImported(incoming);
     saveHistory();
     renderHistory();
     const skipped = total - incoming.length;
     status.textContent = `Imported ${added} new dough${added === 1 ? '' : 's'}, added makes to ${updated}${skipped ? `, skipped ${skipped} invalid` : ''}.`
+      + (existingMakes ? ` Kept existing feedback for ${existingMakes} make${existingMakes === 1 ? '' : 's'}.` : '')
       + (storageOk ? '' : ' This browser won\'t store history for this page. Use Export to keep it.');
   };
   reader.onerror = () => { status.textContent = 'Could not read that file.'; };
